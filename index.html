@@ -26,6 +26,8 @@
         .row-pending:hover { background-color: #ffe4e6; }
         .row-fixed { background-color: #ecfdf5; border-right: 6px solid #10b981; }
         .row-fixed:hover { background-color: #d1fae5; }
+        .row-rejected { background-color: #fefce8; border-right: 6px solid #eab308; }
+        .row-rejected:hover { background-color: #fef9c3; }
         .row-settled { background-color: #ffffff; border-right: 6px solid #0ea5e9; }
         .row-settled:hover { background-color: #f0f9ff; }
         .selectable { user-select: text !important; }
@@ -71,7 +73,7 @@
     </div>
 
     <!-- المحتوى الرئيسي لبرنامج الصيانة فقط -->
-    <div id="mainContent" class="hidden opacity-0 transition-opacity duration-700 p-2 md:p-6 w-full max-w-[1720px] mx-auto">
+    <div id="mainContent" class="hidden opacity-0 transition-opacity duration-700 p-2 md:p-6 w-full max-w-[1740px] mx-auto">
 
         <!-- الهيدر العلوي -->
         <div class="bg-slate-800 text-white p-6 rounded-[35px] shadow-xl mb-6 flex flex-col xl:flex-row justify-between items-center border-b-8 border-orange-600 gap-4">
@@ -85,7 +87,7 @@
 
             <div class="flex flex-wrap gap-3 items-center justify-center">
                 <div class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center">
-                    <div class="text-[10px] text-slate-400 font-bold">لم يكتمل / تم الإصلاح</div>
+                    <div class="text-[10px] text-slate-400 font-bold">لم يكتمل / جاهز للتصفية</div>
                     <div id="totalDevicesCount" class="text-lg font-black font-mono text-sky-400">0 / 0</div>
                 </div>
                 <div class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center">
@@ -110,10 +112,10 @@
         <div class="bg-white p-6 rounded-[30px] shadow-sm mb-6 border border-slate-200">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h2 class="text-lg font-black text-slate-800">➕ تسجيل جهاز في الصيانة</h2>
-                <span class="text-xs font-bold text-slate-400">يظهر الجهاز في الأعلى باللون الأحمر حتى تضغط «تم الإصلاح» فينتقل للأسفل باللون الأخضر</span>
+                <span class="text-xs font-bold text-slate-400">الجهاز غير المكتمل يظهر فوق باللون الأحمر، وعند الإصلاح أو الرفض ينزل للأسفل لحين التصفية</span>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 mb-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-4 mb-4">
                 <div>
                     <label class="block text-xs font-black text-slate-600 mb-1.5">اسم صاحب الجهاز *</label>
                     <input type="text" id="rOwnerName" list="repNamesList" placeholder="مثال: أحمد محمد" class="w-full p-3 border rounded-2xl outline-none focus:ring-2 focus:ring-orange-500 bg-slate-50 font-bold selectable">
@@ -133,6 +135,10 @@
                 <div>
                     <label class="block text-xs font-black text-slate-600 mb-1.5">العطل / تفاصيل الإصلاح</label>
                     <input type="text" id="rIssueDesc" placeholder="مثال: تغيير سوكت شاشة" class="w-full p-3 border rounded-2xl outline-none focus:ring-2 focus:ring-orange-500 bg-slate-50 selectable">
+                </div>
+                <div>
+                    <label class="block text-xs font-black text-amber-800 mb-1.5">ملاحظات الاستلام 📌</label>
+                    <input type="text" id="rReceiveNotes" placeholder="مثال: ناقص درج خط / فيه شريحة" class="w-full p-3 border-2 border-amber-200 rounded-2xl outline-none focus:ring-2 focus:ring-amber-400 bg-amber-50/50 font-bold text-amber-900 selectable">
                 </div>
             </div>
 
@@ -172,11 +178,11 @@
             <!-- عمود الجداول والمربعات المستقلة للتصفية -->
             <div class="flex-1 min-w-0 space-y-6">
 
-                <!-- جدول الأجهزة النشطة (الأحمر فوق / الأخضر تم الإصلاح تحت) -->
+                <!-- جدول الأجهزة النشطة (الأحمر لم يكتمل فوق / الأخضر تم الإصلاح والمرفوض تحت) -->
                 <div class="bg-white rounded-[35px] shadow-sm border border-slate-200 overflow-hidden">
                     <div class="p-5 bg-slate-50 border-b flex flex-wrap justify-between items-center gap-3">
                         <div class="relative w-full sm:w-[24rem] flex items-center">
-                            <input type="text" id="repairedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث بالاسم، الرقم، الجهاز، القطعة، السعر، أو التاريخ..." class="w-full p-4 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm selectable focus:ring-2 focus:ring-orange-500">
+                            <input type="text" id="repairedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث بالاسم، الرقم، الجهاز، القطعة، الملاحظات، أو التاريخ..." class="w-full p-4 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm selectable focus:ring-2 focus:ring-orange-500">
                             <button type="button" onclick="document.getElementById('repairedSearchInput').value=''; renderRepairedTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
                         </div>
 
@@ -184,8 +190,8 @@
                             <div id="filteredStatsBadge" class="text-xs font-black text-slate-600 bg-white px-4 py-2.5 rounded-2xl border border-slate-200">
                                 عرض: 0 سجل
                             </div>
-                            <button type="button" onclick="settleFixedRepairedWork()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-emerald-800 active:border-b-0 active:translate-y-1 flex items-center gap-1.5">
-                                <span>🧹 تصفية المُصلَّح</span>
+                            <button type="button" onclick="settleCompletedOrRejectedWork()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-emerald-800 active:border-b-0 active:translate-y-1 flex items-center gap-1.5">
+                                <span>🧹 تصفية المُصلَّح والمرفوض</span>
                                 <span id="fixedReadyBadge" class="bg-white/20 px-2 py-0.5 rounded-lg font-mono">0</span>
                             </button>
                         </div>
@@ -193,7 +199,8 @@
 
                     <div class="px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-4 text-[11px] font-black text-slate-600">
                         <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-400 inline-block"></span> أجهزة لم تكتمل (في الأعلى)</span>
-                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> أجهزة تم إصلاحها (في الأسفل وجاهزة للتصفية)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> أجهزة تم إصلاحها (في الأسفل للتصفية)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span> أجهزة مرفوضة مع السبب (في الأسفل للتصفية)</span>
                     </div>
 
                     <div class="overflow-x-auto">
@@ -201,7 +208,7 @@
                             <thead>
                                 <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
                                     <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
-                                    <th class="p-4 text-right">الجهاز والعطل</th>
+                                    <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
                                     <th class="p-4 text-center">تكلفة الصيانة</th>
                                     <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
                                     <th class="p-4 text-center">صافي التكلفة</th>
@@ -226,7 +233,7 @@
     <div id="repairedDetailsModal" class="fixed inset-0 z-[3500] hidden bg-slate-900/95 flex items-center justify-center p-3 sm:p-4 text-slate-800">
         <div class="bg-white w-full max-w-2xl rounded-[32px] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden border-t-8 border-emerald-600">
             <div class="p-4 bg-slate-800 text-white flex justify-between items-center shrink-0">
-                <h3 class="text-lg sm:text-xl font-black">📋 تفاصيل سجل الجهاز المُصلَّح</h3>
+                <h3 class="text-lg sm:text-xl font-black">📋 تفاصيل سجل الجهاز</h3>
                 <button type="button" onclick="closeRepairedDetailsModal()" class="text-3xl font-bold hover:text-red-400 transition leading-none">&times;</button>
             </div>
 
@@ -234,6 +241,7 @@
 
             <div class="p-4 bg-slate-50 border-t flex flex-wrap gap-2 justify-end shrink-0">
                 <button type="button" id="detailsToggleFixedBtn" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-black transition">✔️ تم الإصلاح</button>
+                <button type="button" id="detailsRejectBtn" class="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-xs font-black transition">❌ رفض الجهاز</button>
                 <button type="button" id="detailsCopySummaryBtn" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl text-xs font-black transition">📋 نسخ الملخص</button>
                 <button type="button" id="detailsPrintBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-black transition">🖨️ طباعة</button>
                 <button type="button" id="detailsEditBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl text-xs font-black transition">✏️ تعديل كل التفاصيل</button>
@@ -242,11 +250,11 @@
         </div>
     </div>
 
-    <!-- نافذة تعديل أي تفصيل في الجهاز المُصلَّح -->
+    <!-- نافذة تعديل أي تفصيل في الجهاز -->
     <div id="editRepairedModal" class="fixed inset-0 z-[3000] hidden bg-slate-900/95 flex items-center justify-center p-3 sm:p-4 text-slate-800">
         <div class="bg-white w-full max-w-2xl rounded-[30px] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden border-t-8 border-blue-600">
             <div class="p-4 bg-slate-100 flex justify-between items-center border-b shrink-0">
-                <h3 class="text-xl font-black flex items-center gap-2">✏️ تعديل بيانات الجهاز المُصلَّح</h3>
+                <h3 class="text-xl font-black flex items-center gap-2">✏️ تعديل بيانات الجهاز</h3>
                 <button type="button" onclick="closeEditRepairedModal()" class="text-3xl font-bold hover:text-red-500 transition leading-none">&times;</button>
             </div>
 
@@ -281,6 +289,17 @@
                     <div>
                         <label class="block text-xs font-bold text-slate-500 mb-1">التاريخ والوقت</label>
                         <input type="text" id="editRDate" class="w-full p-3 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50 font-mono text-xs selectable" dir="ltr">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-amber-800 mb-1">ملاحظات الاستلام 📌</label>
+                        <input type="text" id="editRReceiveNotes" placeholder="ناقص درج خط / فيه شريحة..." class="w-full p-3 border border-amber-200 rounded-xl outline-none focus:ring-2 focus:ring-amber-400 bg-amber-50/50 font-bold text-amber-900 selectable">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-red-700 mb-1">سبب الرفض (إن وُجد)</label>
+                        <input type="text" id="editRRejectReason" placeholder="سبب رفض الجهاز..." class="w-full p-3 border border-red-200 rounded-xl outline-none focus:ring-2 focus:ring-red-400 bg-red-50/50 font-bold text-red-800 selectable">
                     </div>
                 </div>
 
@@ -363,6 +382,13 @@
 
             const netRepair = totalAmount - partsTotal;
             return { partsTotal, netRepair, totalAmount };
+        }
+
+        function getDeviceState(dev) {
+            if (dev?.settled) return 'settled';
+            if (dev?.status === 'rejected' || !!dev?.rejectReason) return 'rejected';
+            if (dev?.isFixed) return 'fixed';
+            return 'pending';
         }
 
         function updateSyncStatus(color, text) {
@@ -570,7 +596,8 @@
                     repairedLogs.push(log);
                     if (!isInitialLogsLoad) {
                         const netVal = log.netRepair !== undefined ? log.netRepair : log.repairCost;
-                        const msg = `${log.ownerName || ''} - ${log.deviceModel || ''} | إجمالي الشغل: ${(parseFloat(log.totalAmount) || 0).toLocaleString()} ج | صافي: ${(parseFloat(netVal) || 0).toLocaleString()} ج`;
+                        const extraInfo = log.extraNote ? ` (${log.extraNote})` : '';
+                        const msg = `${log.ownerName || ''} - ${log.deviceModel || ''}${extraInfo} | إجمالي الشغل: ${(parseFloat(log.totalAmount) || 0).toLocaleString()} ج | صافي: ${(parseFloat(netVal) || 0).toLocaleString()} ج`;
                         triggerLiveAlert(log.action || 'حركة جديدة', msg, log.date);
                     }
                 }
@@ -703,13 +730,14 @@
             netEl.className = `font-mono text-base ${netRepair < 0 ? 'text-red-600' : 'text-amber-800'}`;
         }
 
-        async function pushLog(actionLabel, deviceData, deviceKey) {
+        async function pushLog(actionLabel, deviceData, deviceKey, extraNote = '') {
             const totals = calcDeviceTotals(deviceData);
             const logId = Date.now() + '_' + Math.floor(Math.random() * 1000);
             await database.ref(`${LOGS_PATH}/${logId}`).set({
                 id: logId,
                 deviceKey: deviceKey || '',
                 action: actionLabel,
+                extraNote: extraNote || '',
                 ownerName: deviceData.ownerName || '',
                 ownerPhone: deviceData.ownerPhone || '',
                 deviceModel: deviceData.deviceModel || '',
@@ -728,6 +756,7 @@
             const deviceModel = document.getElementById('rDeviceModel').value.trim();
             const totalAmount = parseFloat(document.getElementById('rTotalPrice').value) || 0;
             const issueDesc = document.getElementById('rIssueDesc').value.trim();
+            const receiveNotes = document.getElementById('rReceiveNotes').value.trim();
             const parts = collectPartsFromContainer('addPartsContainer');
 
             if (!ownerName || !deviceModel) {
@@ -748,6 +777,9 @@
                 ownerPhone,
                 deviceModel,
                 issueDesc,
+                receiveNotes,
+                rejectReason: '',
+                status: 'pending',
                 parts,
                 partsTotal,
                 repairCost: netRepair,
@@ -763,13 +795,14 @@
 
             try {
                 await database.ref(`${DEVICES_PATH}/${newKey}`).set(record);
-                await pushLog('إضافة جهاز جديد ➕', record, newKey);
+                await pushLog('إضافة جهاز جديد ➕', record, newKey, receiveNotes);
 
                 document.getElementById('rOwnerName').value = '';
                 document.getElementById('rOwnerPhone').value = '';
                 document.getElementById('rDeviceModel').value = '';
                 document.getElementById('rTotalPrice').value = '';
                 document.getElementById('rIssueDesc').value = '';
+                document.getElementById('rReceiveNotes').value = '';
                 document.getElementById('addPartsContainer').innerHTML = '';
                 addPartRow('add');
                 updateFormPreview();
@@ -788,6 +821,8 @@
             try {
                 await database.ref(`${DEVICES_PATH}/${key}`).update({
                     isFixed: nextFixedState,
+                    status: nextFixedState ? 'fixed' : 'pending',
+                    rejectReason: nextFixedState ? '' : (dev.rejectReason || ''),
                     fixedTimestamp: nextFixedState ? nowTs : null,
                     updatedAt: nowTs
                 });
@@ -802,24 +837,59 @@
             }
         }
 
-        async function settleFixedRepairedWork() {
-            const fixedTargets = repairedDevices.filter(d => d && !d.deleted && !d.settled && !!d.isFixed);
-            if (fixedTargets.length === 0) {
-                alert("لا توجد أجهزة محددة بـ «تم الإصلاح» لتصفيتها حالياً.");
+        async function rejectRepairedDevice(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev) return;
+
+            const reason = prompt("اكتب سبب رفض الجهاز (ملاحظة الرفض):", dev.rejectReason || "");
+            if (reason === null) return;
+            const cleanReason = reason.trim();
+            if (!cleanReason) {
+                alert("⚠️ يرجى كتابة سبب الرفض!");
+                return;
+            }
+
+            const nowTs = Date.now();
+
+            try {
+                await database.ref(`${DEVICES_PATH}/${key}`).update({
+                    status: 'rejected',
+                    isFixed: false,
+                    rejectReason: cleanReason,
+                    rejectedTimestamp: nowTs,
+                    updatedAt: nowTs
+                });
+
+                await pushLog('رفض جهاز ❌', dev, key, `سبب الرفض: ${cleanReason}`);
+            } catch (err) {
+                alert("❌ تعذر تسجيل الرفض: " + err.message);
+            }
+        }
+
+        // تصفية الأجهزة التي تم إصلاحها أو تم رفضها معاً في مربع مستقل
+        async function settleCompletedOrRejectedWork() {
+            const targets = repairedDevices.filter(d => {
+                if (!d || d.deleted || d.settled) return false;
+                const st = getDeviceState(d);
+                return st === 'fixed' || st === 'rejected';
+            });
+
+            if (targets.length === 0) {
+                alert("لا توجد أجهزة محددة بـ «تم الإصلاح» أو «مرفوض» لتصفيتها حالياً.");
                 return;
             }
 
             let netSum = 0;
             let partsSum = 0;
             let workSum = 0;
-            fixedTargets.forEach(d => {
+            targets.forEach(d => {
                 const t = calcDeviceTotals(d);
                 netSum += t.netRepair;
                 partsSum += t.partsTotal;
                 workSum += t.totalAmount;
             });
 
-            if (!confirm(`تأكيد تصفية (${fixedTargets.length}) جهاز مُصلَّح في مربع مستقل؟\nإجمالي الشغل: ${workSum.toLocaleString()} ج.م\nإجمالي قطع الغيار: ${partsSum.toLocaleString()} ج.م\nإجمالي الصافي: ${netSum.toLocaleString()} ج.م`)) {
+            if (!confirm(`تأكيد تصفية (${targets.length}) جهاز (مُصلَّح ومرفوض) في مربع مستقل؟\nإجمالي الشغل: ${workSum.toLocaleString()} ج.م\nإجمالي قطع الغيار: ${partsSum.toLocaleString()} ج.م\nإجمالي الصافي: ${netSum.toLocaleString()} ج.م`)) {
                 return;
             }
 
@@ -828,7 +898,7 @@
             const settledBatchId = 'settle_' + settledAtTs;
             const updates = {};
 
-            fixedTargets.forEach(d => {
+            targets.forEach(d => {
                 if (d._key) {
                     updates[`${d._key}/settled`] = true;
                     updates[`${d._key}/settledDate`] = settledAtStr;
@@ -840,8 +910,8 @@
 
             try {
                 await database.ref(DEVICES_PATH).update(updates);
-                await pushLog(`تصفية المُصلَّح (${fixedTargets.length} جهاز) 🧹`, {
-                    ownerName: `تصفية مستقلة (${fixedTargets.length} جهاز)`,
+                await pushLog(`تصفية (${targets.length} جهاز) 🧹`, {
+                    ownerName: `تصفية مستقلة (${targets.length} جهاز)`,
                     ownerPhone: '',
                     deviceModel: `شغل: ${workSum.toLocaleString()} ج | قطع: ${partsSum.toLocaleString()} ج | صافي: ${netSum.toLocaleString()} ج`,
                     parts: [],
@@ -864,12 +934,15 @@
             viewingDeviceKey = key;
             const partsList = Array.isArray(dev.parts) ? dev.parts : [];
             const { partsTotal, netRepair, totalAmount } = calcDeviceTotals(dev);
+            const state = getDeviceState(dev);
 
-            const statusBadge = dev.settled
+            const statusBadge = state === 'settled'
                 ? `<span class="bg-sky-100 text-sky-800 border border-sky-200 px-3 py-1 rounded-full text-xs font-black">📦 مُصفّى</span>`
-                : (dev.isFixed
-                    ? `<span class="bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-xs font-black">✔️ تم الإصلاح</span>`
-                    : `<span class="bg-rose-100 text-rose-800 border border-rose-200 px-3 py-1 rounded-full text-xs font-black">⏳ لم يكتمل</span>`);
+                : (state === 'rejected'
+                    ? `<span class="bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1 rounded-full text-xs font-black">❌ مرفوض</span>`
+                    : (state === 'fixed'
+                        ? `<span class="bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-xs font-black">✔️ تم الإصلاح</span>`
+                        : `<span class="bg-rose-100 text-rose-800 border border-rose-200 px-3 py-1 rounded-full text-xs font-black">⏳ لم يكتمل</span>`));
 
             const partsRowsHtml = partsList.length > 0
                 ? partsList.map((p, idx) => `
@@ -879,6 +952,20 @@
                     </div>
                 `).join('')
                 : `<div class="text-xs text-slate-400 font-bold bg-slate-50 p-3 rounded-xl border border-slate-100">لا توجد قطع مستخدمة مسجلة</div>`;
+
+            const receiveNoteBlock = dev.receiveNotes
+                ? `<div class="bg-amber-50 p-3.5 rounded-2xl border border-amber-200">
+                    <div class="text-[11px] text-amber-800 font-black mb-1">📌 ملاحظات الاستلام</div>
+                    <div class="font-bold text-sm text-amber-950 selectable">${escapeHtml(dev.receiveNotes)}</div>
+                   </div>`
+                : '';
+
+            const rejectReasonBlock = dev.rejectReason
+                ? `<div class="bg-red-50 p-3.5 rounded-2xl border border-red-200">
+                    <div class="text-[11px] text-red-700 font-black mb-1">❌ سبب الرفض (ملاحظة الرفض)</div>
+                    <div class="font-bold text-sm text-red-900 selectable">${escapeHtml(dev.rejectReason)}</div>
+                   </div>`
+                : '';
 
             document.getElementById('repairedDetailsBody').innerHTML = `
                 <div class="flex justify-between items-center bg-slate-50 p-3 rounded-2xl border border-slate-200">
@@ -908,10 +995,13 @@
                     </div>
                 </div>
 
-                <div class="bg-amber-50/60 p-3.5 rounded-2xl border border-amber-200">
-                    <div class="text-[11px] text-amber-700 font-bold mb-1">العطل / تفاصيل الإصلاح</div>
+                <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+                    <div class="text-[11px] text-slate-500 font-bold mb-1">العطل / تفاصيل الإصلاح</div>
                     <div class="font-bold text-sm text-slate-800 selectable">${escapeHtml(dev.issueDesc || 'لا يوجد وصف إضافي')}</div>
                 </div>
+
+                ${receiveNoteBlock}
+                ${rejectReasonBlock}
 
                 <div class="space-y-3 pt-1">
                     <div class="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 flex justify-between items-center">
@@ -935,21 +1025,33 @@
             `;
 
             const toggleFixedBtn = document.getElementById('detailsToggleFixedBtn');
-            if (dev.settled) {
+            const rejectBtn = document.getElementById('detailsRejectBtn');
+
+            if (state === 'settled') {
                 toggleFixedBtn.classList.add('hidden');
+                rejectBtn.classList.add('hidden');
             } else {
                 toggleFixedBtn.classList.remove('hidden');
-                if (dev.isFixed) {
+                rejectBtn.classList.remove('hidden');
+
+                if (state === 'fixed') {
                     toggleFixedBtn.innerText = "↩️ إلغاء تم الإصلاح";
                     toggleFixedBtn.className = "bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 rounded-xl text-xs font-black transition";
                 } else {
                     toggleFixedBtn.innerText = "✔️ تم الإصلاح";
                     toggleFixedBtn.className = "bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-black transition";
                 }
+
                 toggleFixedBtn.onclick = () => {
                     const targetKey = viewingDeviceKey;
                     closeRepairedDetailsModal();
                     toggleDeviceFixed(targetKey);
+                };
+
+                rejectBtn.onclick = () => {
+                    const targetKey = viewingDeviceKey;
+                    closeRepairedDetailsModal();
+                    rejectRepairedDevice(targetKey);
                 };
             }
 
@@ -974,11 +1076,13 @@
                     `الموبايل: ${dev.ownerPhone || '-'}`,
                     `الجهاز: ${dev.deviceModel}`,
                     `العطل/الإصلاح: ${dev.issueDesc || '-'}`,
+                    dev.receiveNotes ? `ملاحظات الاستلام: ${dev.receiveNotes}` : null,
+                    dev.rejectReason ? `سبب الرفض: ${dev.rejectReason}` : null,
                     `إجمالي الشغل: ${totalAmount} ج.م`,
                     `قطع الغيار: ${partsSummary} (إجمالي القطع: ${partsTotal} ج.م)`,
                     `إجمالي الصافي: ${netRepair} ج.م`,
                     `التاريخ: ${dev.date || ''}`
-                ].join('\n');
+                ].filter(Boolean).join('\n');
                 navigator.clipboard?.writeText(text).then(() => {
                     triggerLiveAlert("📋 تم النسخ", "تم نسخ تفاصيل الجهاز إلى الحافظة.", new Date().toLocaleString('ar-EG'));
                 }).catch(() => alert("تعذر النسخ التلقائي."));
@@ -994,12 +1098,14 @@
                     <html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>إيصال صيانة</title>
                     <style>body{font-family:Tajawal,sans-serif;padding:28px;color:#1e293b}h2{margin-top:0}ul{padding-right:20px}.box{border:1px solid #cbd5e1;border-radius:12px;padding:16px;margin-bottom:14px}</style></head>
                     <body>
-                        <h2>فاتورة / تفاصيل جهاز مُصلَّح</h2>
+                        <h2>فاتورة / تفاصيل جهاز</h2>
                         <div class="box">
                             <p><strong>صاحب الجهاز:</strong> ${escapeHtml(dev.ownerName)}</p>
                             <p><strong>رقم التليفون:</strong> <span dir="ltr">${escapeHtml(dev.ownerPhone || 'بدون رقم')}</span></p>
                             <p><strong>نوع الجهاز:</strong> ${escapeHtml(dev.deviceModel)}</p>
                             <p><strong>العطل / الإصلاح:</strong> ${escapeHtml(dev.issueDesc || '-')}</p>
+                            ${dev.receiveNotes ? `<p><strong>ملاحظات الاستلام:</strong> ${escapeHtml(dev.receiveNotes)}</p>` : ''}
+                            ${dev.rejectReason ? `<p><strong>سبب الرفض:</strong> ${escapeHtml(dev.rejectReason)}</p>` : ''}
                             <p><strong>التاريخ والوقت:</strong> <span dir="ltr">${escapeHtml(dev.date || '')}</span></p>
                         </div>
                         <div class="box">
@@ -1036,6 +1142,8 @@
             document.getElementById('editRTotalPrice').value = totalAmount;
             document.getElementById('editRIssueDesc').value = dev.issueDesc || '';
             document.getElementById('editRDate').value = dev.date || '';
+            document.getElementById('editRReceiveNotes').value = dev.receiveNotes || '';
+            document.getElementById('editRRejectReason').value = dev.rejectReason || '';
 
             const editContainer = document.getElementById('editPartsContainer');
             editContainer.innerHTML = '';
@@ -1055,12 +1163,15 @@
 
         async function saveEditedRepairedDevice() {
             if (!editingDeviceKey) return;
+            const currentDev = repairedDevices.find(d => d && d._key === editingDeviceKey);
             const ownerName = document.getElementById('editROwnerName').value.trim();
             const ownerPhone = fixPhone(document.getElementById('editROwnerPhone').value);
             const deviceModel = document.getElementById('editRDeviceModel').value.trim();
             const totalAmount = parseFloat(document.getElementById('editRTotalPrice').value) || 0;
             const issueDesc = document.getElementById('editRIssueDesc').value.trim();
             const dateStr = document.getElementById('editRDate').value.trim() || new Date().toLocaleString('ar-EG');
+            const receiveNotes = document.getElementById('editRReceiveNotes').value.trim();
+            const rejectReason = document.getElementById('editRRejectReason').value.trim();
             const parts = collectPartsFromContainer('editPartsContainer');
 
             if (!ownerName || !deviceModel) {
@@ -1072,12 +1183,25 @@
             const netRepair = totalAmount - partsTotal;
             const updatedAt = Date.now();
 
+            let nextStatus = currentDev?.status || 'pending';
+            let nextIsFixed = !!currentDev?.isFixed;
+            if (rejectReason) {
+                nextStatus = 'rejected';
+                nextIsFixed = false;
+            } else if (nextStatus === 'rejected') {
+                nextStatus = nextIsFixed ? 'fixed' : 'pending';
+            }
+
             const updates = {
                 pricingMode: 'deduct_parts',
                 ownerName,
                 ownerPhone,
                 deviceModel,
                 issueDesc,
+                receiveNotes,
+                rejectReason,
+                status: nextStatus,
+                isFixed: nextIsFixed,
                 parts,
                 partsTotal,
                 repairCost: netRepair,
@@ -1089,7 +1213,7 @@
 
             try {
                 await database.ref(`${DEVICES_PATH}/${editingDeviceKey}`).update(updates);
-                await pushLog('تعديل بيانات جهاز ✏️', updates, editingDeviceKey);
+                await pushLog('تعديل بيانات جهاز ✏️', updates, editingDeviceKey, rejectReason ? `سبب الرفض: ${rejectReason}` : receiveNotes);
                 closeEditRepairedModal();
             } catch (err) {
                 alert("❌ تعذر حفظ التعديلات: " + err.message);
@@ -1117,19 +1241,45 @@
                 : `<span class="text-xs text-slate-400 font-bold">لا توجد قطع (0 ج)</span>`;
 
             const safeKey = escapeJsStr(dev._key);
+            const state = isSettledRow ? 'settled' : getDeviceState(dev);
+
+            const receiveNoteTag = dev.receiveNotes
+                ? `<div class="mt-1.5 text-[11px] font-bold text-amber-900 bg-amber-100/80 border border-amber-200 px-2.5 py-1 rounded-lg selectable">📌 ملاحظة الاستلام: ${escapeHtml(dev.receiveNotes)}</div>`
+                : '';
+
+            const rejectReasonTag = dev.rejectReason
+                ? `<div class="mt-1.5 text-[11px] font-bold text-red-800 bg-red-100/90 border border-red-200 px-2.5 py-1 rounded-lg selectable">❌ سبب الرفض: ${escapeHtml(dev.rejectReason)}</div>`
+                : '';
 
             let rowStyleCls = 'row-pending';
             let statusChip = `<span class="inline-flex items-center gap-1 bg-rose-100 text-rose-800 border border-rose-200 px-2 py-0.5 rounded-full text-[10px] font-black">⏳ لم يكتمل</span>`;
-            let fixedActionBtn = `<button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>`;
+            let actionButtons = `
+                <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
+                <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ رفض</button>
+            `;
 
-            if (isSettledRow || dev.settled) {
+            if (state === 'settled') {
                 rowStyleCls = 'row-settled';
-                statusChip = `<span class="inline-flex items-center gap-1 bg-sky-100 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-full text-[10px] font-black">📦 مُصفّى</span>`;
-                fixedActionBtn = '';
-            } else if (dev.isFixed) {
+                if (dev.rejectReason) {
+                    statusChip = `<span class="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-black">📦 مُصفّى (مرفوض)</span>`;
+                } else {
+                    statusChip = `<span class="inline-flex items-center gap-1 bg-sky-100 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-full text-[10px] font-black">📦 مُصفّى</span>`;
+                }
+                actionButtons = '';
+            } else if (state === 'rejected') {
+                rowStyleCls = 'row-rejected';
+                statusChip = `<span class="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-black">❌ مرفوض</span>`;
+                actionButtons = `
+                    <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
+                    <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 px-2.5 py-1.5 rounded-xl text-xs font-black transition">✏️ سبب الرفض</button>
+                `;
+            } else if (state === 'fixed') {
                 rowStyleCls = 'row-fixed';
                 statusChip = `<span class="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-black">✔️ تم الإصلاح</span>`;
-                fixedActionBtn = `<button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ إلغاء</button>`;
+                actionButtons = `
+                    <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ إلغاء</button>
+                    <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ رفض</button>
+                `;
             }
 
             return `
@@ -1144,6 +1294,8 @@
                     <td class="p-4 text-right">
                         <div class="font-black text-slate-800 text-sm selectable">📱 ${escapeHtml(dev.deviceModel)}</div>
                         <div class="text-xs text-slate-600 mt-1 selectable">${escapeHtml(dev.issueDesc || 'بدون وصف عطل')}</div>
+                        ${receiveNoteTag}
+                        ${rejectReasonTag}
                     </td>
                     <td class="p-4 text-center font-mono font-black text-emerald-700 text-base">
                         ${totalAmount.toLocaleString()} ج.م
@@ -1159,7 +1311,7 @@
                     </td>
                     <td onclick="event.stopPropagation()" class="p-4 text-center whitespace-nowrap">
                         <div class="flex flex-wrap items-center justify-center gap-1.5">
-                            ${fixedActionBtn}
+                            ${actionButtons}
                             <button type="button" onclick="openRepairedDetailsModal('${safeKey}')" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-xl text-xs font-bold transition">📋 تفاصيل</button>
                             <button type="button" onclick="openEditRepairedModal('${safeKey}')" class="bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 px-3 py-1.5 rounded-xl text-xs font-bold transition">✏️ تعديل</button>
                             <button type="button" onclick="deleteRepairedDevice('${safeKey}')" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 px-3 py-1.5 rounded-xl text-xs font-bold transition">🗑️ حذف</button>
@@ -1181,15 +1333,21 @@
                 const partsText = Array.isArray(d.parts)
                     ? d.parts.map(p => `${p.name || ''} ${p.price || ''}`).join(' ')
                     : '';
-                const statusWord = d.isFixed ? 'تم الاصلاح تم الإصلاح جاهز' : 'لم يكتمل قيد العمل';
-                const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${d.date || ''} ${partsText} ${statusWord}`.toLowerCase();
+                const st = getDeviceState(d);
+                const statusWord = st === 'rejected' ? 'مرفوض رفض' : (st === 'fixed' ? 'تم الاصلاح تم الإصلاح جاهز' : 'لم يكتمل قيد العمل');
+                const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${d.date || ''} ${partsText} ${statusWord}`.toLowerCase();
                 return hay.includes(q);
             };
 
             const sortActiveFn = (a, b) => {
-                const fixedA = a.isFixed ? 1 : 0;
-                const fixedB = b.isFixed ? 1 : 0;
-                if (fixedA !== fixedB) return fixedA - fixedB;
+                const rank = (item) => {
+                    const st = getDeviceState(item);
+                    if (st === 'pending') return 0; // لم يكتمل في الأعلى
+                    return 1; // تم الإصلاح والمرفوض في الأسفل لحين التصفية
+                };
+                const rA = rank(a);
+                const rB = rank(b);
+                if (rA !== rB) return rA - rB;
                 return (b.timestamp || 0) - (a.timestamp || 0);
             };
 
@@ -1205,23 +1363,23 @@
             let grandPartsCost = 0;
             let grandTotal = 0;
             let pendingCount = 0;
-            let fixedCount = 0;
+            let completedOrRejectedCount = 0;
 
             activeList.forEach(d => {
                 const t = calcDeviceTotals(d);
                 grandNetRepair += t.netRepair;
                 grandPartsCost += t.partsTotal;
                 grandTotal += t.totalAmount;
-                if (d.isFixed) fixedCount++;
-                else pendingCount++;
+                if (getDeviceState(d) === 'pending') pendingCount++;
+                else completedOrRejectedCount++;
             });
 
-            document.getElementById('totalDevicesCount').innerText = `${pendingCount} / ${fixedCount}`;
+            document.getElementById('totalDevicesCount').innerText = `${pendingCount} / ${completedOrRejectedCount}`;
             document.getElementById('totalPartsCostSummary').innerText = grandPartsCost.toLocaleString() + " ج.م";
             document.getElementById('totalNetProfitSummary').innerText = grandNetRepair.toLocaleString() + " ج.م";
             document.getElementById('totalRepairedAmount').innerText = grandTotal.toLocaleString() + " ج.م";
-            document.getElementById('fixedReadyBadge').innerText = fixedCount;
-            document.getElementById('filteredStatsBadge').innerText = `لم يكتمل: ${pendingCount} | تم الإصلاح: ${fixedCount} | إجمالي الصافي: ${grandNetRepair.toLocaleString()} ج`;
+            document.getElementById('fixedReadyBadge').innerText = completedOrRejectedCount;
+            document.getElementById('filteredStatsBadge').innerText = `لم يكتمل: ${pendingCount} | جاهز للتصفية: ${completedOrRejectedCount} | إجمالي الصافي: ${grandNetRepair.toLocaleString()} ج`;
 
             if (activeList.length === 0) {
                 tbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400 font-bold">لا توجد أجهزة نشطة مطابقة حالياً</td></tr>`;
@@ -1256,7 +1414,7 @@
                             <span class="text-xs font-mono text-slate-300">0 تصفية</span>
                         </div>
                         <div class="p-8 text-center text-slate-400 font-bold text-sm bg-white">
-                            اضغط «✔️ تم الإصلاح» للأجهزة المنتهية ثم اضغط «🧹 تصفية المُصلَّح» لجمعها في مربع مستقل بحسابها الخاص
+                            اضغط «✔️ تم الإصلاح» أو «❌ رفض» للأجهزة ثم اضغط «🧹 تصفية المُصلَّح والمرفوض» لجمعها في مربع مستقل بحسابها الخاص
                         </div>
                     </div>
                 `;
@@ -1282,7 +1440,7 @@
                         <div class="p-5 bg-slate-800 text-white flex flex-wrap justify-between items-center gap-2">
                             <div class="font-black text-base flex items-center gap-2">
                                 <span>📦 تصفية #${batchNumber}</span>
-                                <span class="bg-white/15 text-white text-xs px-3 py-0.5 rounded-full font-mono">${batch.items.length} جهاز مُصلَّح</span>
+                                <span class="bg-white/15 text-white text-xs px-3 py-0.5 rounded-full font-mono">${batch.items.length} جهاز</span>
                             </div>
                             <span class="text-xs font-mono text-slate-300" dir="ltr">${escapeHtml(batch.settledDate || '')}</span>
                         </div>
@@ -1292,7 +1450,7 @@
                                 <thead>
                                     <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black border-b border-slate-200">
                                         <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
-                                        <th class="p-4 text-right">الجهاز والعطل</th>
+                                        <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
                                         <th class="p-4 text-center">تكلفة الصيانة</th>
                                         <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
                                         <th class="p-4 text-center">صافي التكلفة</th>
@@ -1311,7 +1469,7 @@
                             <div class="ledger-style-summary p-6 flex flex-col xl:flex-row justify-between items-center gap-6">
                                 <div class="flex flex-wrap items-center justify-center xl:justify-start gap-6 sm:gap-10">
                                     <div class="text-right">
-                                        <p class="text-xs text-slate-500 font-black mb-1">إجمالي الشغل المُصلَّح</p>
+                                        <p class="text-xs text-slate-500 font-black mb-1">إجمالي الشغل</p>
                                         <div class="text-3xl sm:text-4xl font-black font-mono text-emerald-600 leading-none tracking-tight selectable">
                                             ${bWork.toLocaleString()} <span class="text-lg font-bold">ج.م</span>
                                         </div>
@@ -1368,6 +1526,9 @@
                 if (String(log.action).includes('تم الإصلاح')) {
                     borderCls = 'border-r-4 border-emerald-500 bg-emerald-50/40';
                     badgeCls = 'text-emerald-700 bg-emerald-100';
+                } else if (String(log.action).includes('رفض')) {
+                    borderCls = 'border-r-4 border-amber-500 bg-amber-50/40';
+                    badgeCls = 'text-amber-800 bg-amber-100';
                 } else if (String(log.action).includes('تعديل')) {
                     borderCls = 'border-r-4 border-blue-500 bg-blue-50/40';
                     badgeCls = 'text-blue-700 bg-blue-100';
@@ -1385,6 +1546,10 @@
                     totalAmount: parseFloat(log.totalAmount) || 0
                 };
 
+                const noteLine = (linkedDev?.rejectReason || linkedDev?.receiveNotes || log.extraNote)
+                    ? `<div class="text-[10px] text-amber-900 font-bold truncate mb-1">📌 ${escapeHtml(linkedDev?.rejectReason ? 'رفض: ' + linkedDev.rejectReason : (linkedDev?.receiveNotes || log.extraNote))}</div>`
+                    : '';
+
                 const clickAttr = linkedDev
                     ? `onclick="openRepairedDetailsModal('${escapeJsStr(log.deviceKey)}')"`
                     : `onclick="alert('هذا السجل تم حذفه أو لا يرتبط بجهاز نشط.')"`;
@@ -1398,6 +1563,7 @@
                         <div class="text-[11px] text-slate-700 font-bold truncate mb-1">
                             📱 ${escapeHtml(log.deviceModel || '')}
                         </div>
+                        ${noteLine}
                         <div class="flex justify-between items-center text-[10px] font-mono font-bold bg-white/80 px-2 py-1 rounded-lg border border-slate-100">
                             <span class="text-emerald-700">شغل: ${totals.totalAmount.toLocaleString()} ج</span>
                             <span class="text-amber-700 font-black">صافي: ${totals.netRepair.toLocaleString()} ج</span>
@@ -1420,7 +1586,7 @@
                 return;
             }
 
-            const headers = ["الحالة", "رقم التصفية", "اسم صاحب الجهاز", "رقم التليفون", "نوع الجهاز", "العطل/الإصلاح", "إجمالي الشغل", "القطع وأسعارها", "إجمالي القطع", "إجمالي الصافي", "التاريخ والوقت"];
+            const headers = ["الحالة", "رقم التصفية", "اسم صاحب الجهاز", "رقم التليفون", "نوع الجهاز", "العطل/الإصلاح", "ملاحظات الاستلام", "سبب الرفض", "إجمالي الشغل", "القطع وأسعارها", "إجمالي القطع", "إجمالي الصافي", "التاريخ والوقت"];
             const csvLines = [headers.join(',')];
 
             rows.forEach(d => {
@@ -1428,7 +1594,8 @@
                 const partsStr = Array.isArray(d.parts)
                     ? d.parts.map(p => `${p.name} (${p.price})`).join(' | ')
                     : '';
-                const stateLabel = d.settled ? "مُصفّى" : (d.isFixed ? "تم الإصلاح" : "لم يكتمل");
+                const st = getDeviceState(d);
+                const stateLabel = st === 'settled' ? "مُصفّى" : (st === 'rejected' ? "مرفوض" : (st === 'fixed' ? "تم الإصلاح" : "لم يكتمل"));
                 const line = [
                     stateLabel,
                     d.settledBatch || "",
@@ -1436,6 +1603,8 @@
                     d.ownerPhone || '',
                     d.deviceModel || '',
                     d.issueDesc || '',
+                    d.receiveNotes || '',
+                    d.rejectReason || '',
                     totalAmount,
                     partsStr,
                     partsTotal,
