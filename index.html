@@ -31,6 +31,7 @@
         .row-settled { background-color: #ffffff; border-right: 6px solid #0ea5e9; }
         .row-settled:hover { background-color: #f0f9ff; }
         .selectable { user-select: text !important; }
+        .rejected-section-box { border: 2px solid #eab308; background: #ffffff; box-shadow: 0 10px 28px rgba(234, 179, 8, 0.08); }
         .settled-batch-card { border: 2px solid #cbd5e1; background: #ffffff; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); }
         .ledger-style-summary {
             background-color: #f8fafc;
@@ -241,7 +242,7 @@
                     </div>
                 </div>
 
-                <!-- قسم 2: تم الإصلاح + زر التصفية + المربعات المستقلة -->
+                <!-- قسم 2: تم الإصلاح + فوتر الإجماليات + زر التصفية + المربعات المستقلة -->
                 <div id="sectionFixedPanel" class="hidden space-y-6">
                     <div class="bg-white rounded-[35px] shadow-sm border border-emerald-200 overflow-hidden">
                         <div class="p-5 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap justify-between items-center gap-3">
@@ -276,6 +277,35 @@
                                 </thead>
                                 <tbody id="fixedTableBody" class="divide-y divide-emerald-100"></tbody>
                             </table>
+                        </div>
+
+                        <!-- فوتر إجمالي الحسابات أسفل قائمة الأجهزة التي تم إصلاحها بنفس شكل الصورة -->
+                        <div class="p-5 bg-white border-t-2 border-emerald-100">
+                            <div class="ledger-style-summary p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+                                <div class="flex flex-wrap items-center gap-6 sm:gap-10">
+                                    <div>
+                                        <p class="text-xs text-slate-500 font-black mb-1">الإجمالي</p>
+                                        <div id="fixedFooterWorkTotal" class="text-2xl sm:text-3xl font-black font-mono text-emerald-600 leading-none">
+                                            0 <span class="text-sm font-bold">ج.م</span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs text-slate-500 font-black mb-1">قطع الغيار</p>
+                                        <div id="fixedFooterPartsTotal" class="text-2xl sm:text-3xl font-black font-mono text-indigo-600 leading-none">
+                                            0 <span class="text-sm font-bold">ج.م</span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs text-slate-500 font-black mb-1">صافي الإجمالي بعد الخصم</p>
+                                        <div id="fixedFooterNetTotal" class="text-3xl sm:text-4xl font-black font-mono text-amber-700 leading-none">
+                                            0 <span class="text-base font-bold">ج.م</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="text-xs font-black text-slate-500">
+                                    عدد المُصلَّح: <span id="fixedFooterCount" class="font-mono text-slate-800 text-sm">0</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -461,7 +491,7 @@
         let viewingDeviceKey = null;
         let isInitialLogsLoad = true;
         let alertTimeout = null;
-        let activeSectionTab = 'pending'; // 'pending' | 'fixed' | 'rejected'
+        let activeSectionTab = 'pending';
 
         function setActiveSectionTab(tabName) {
             activeSectionTab = tabName;
@@ -1541,10 +1571,25 @@
                 pendingTbody.innerHTML = filteredPending.map(d => buildDeviceRowHTML(d, 'pending')).join('');
             }
 
-            // 2. جدول تم الإصلاح
+            // 2. جدول تم الإصلاح + إجماليات الفوتر
+            let fixedWorkSum = 0;
+            let fixedPartsSum = 0;
             let fixedNetSum = 0;
-            filteredFixed.forEach(d => { fixedNetSum += calcDeviceTotals(d).netRepair; });
+            filteredFixed.forEach(d => {
+                const t = calcDeviceTotals(d);
+                fixedWorkSum += t.totalAmount;
+                fixedPartsSum += t.partsTotal;
+                fixedNetSum += t.netRepair;
+            });
+
             document.getElementById('fixedStatsBadge').innerText = `تم الإصلاح: ${filteredFixed.length} جهاز | صافي: ${fixedNetSum.toLocaleString()} ج`;
+            document.getElementById('fixedFooterCount').innerText = filteredFixed.length.toLocaleString();
+            document.getElementById('fixedFooterWorkTotal').innerHTML = `${fixedWorkSum.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
+            document.getElementById('fixedFooterPartsTotal').innerHTML = `${fixedPartsSum.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
+            const fixedFooterNetEl = document.getElementById('fixedFooterNetTotal');
+            fixedFooterNetEl.className = `text-3xl sm:text-4xl font-black font-mono ${fixedNetSum < 0 ? 'text-red-600' : 'text-amber-700'} leading-none`;
+            fixedFooterNetEl.innerHTML = `${fixedNetSum.toLocaleString()} <span class="text-base font-bold">ج.م</span>`;
+
             if (filteredFixed.length === 0) {
                 fixedTbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400 font-bold">لا توجد أجهزة تم إصلاحها حالياً</td></tr>`;
             } else {
@@ -1654,36 +1699,32 @@
                         </div>
 
                         <div class="p-5 bg-white border-t-2 border-slate-100">
-                            <div class="ledger-style-summary p-6 flex flex-col xl:flex-row justify-between items-center gap-6">
-                                <div class="flex flex-wrap items-center justify-center xl:justify-start gap-6 sm:gap-10">
-                                    <div class="text-right">
-                                        <p class="text-xs text-slate-500 font-black mb-1">إجمالي الشغل</p>
-                                        <div class="text-3xl sm:text-4xl font-black font-mono text-emerald-600 leading-none tracking-tight selectable">
-                                            ${bWork.toLocaleString()} <span class="text-lg font-bold">ج.م</span>
+                            <div class="ledger-style-summary p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+                                <div class="flex flex-wrap items-center gap-6 sm:gap-10">
+                                    <div>
+                                        <p class="text-xs text-slate-500 font-black mb-1">الإجمالي</p>
+                                        <div class="text-2xl sm:text-3xl font-black font-mono text-emerald-600 leading-none">
+                                            ${bWork.toLocaleString()} <span class="text-sm font-bold">ج.م</span>
                                         </div>
                                     </div>
 
-                                    <div class="hidden sm:block h-12 w-[2px] bg-slate-200"></div>
-
-                                    <div class="text-right">
-                                        <p class="text-xs text-slate-500 font-black mb-1">إجمالي قطع الغيار</p>
-                                        <div class="text-3xl sm:text-4xl font-black font-mono text-indigo-600 leading-none tracking-tight selectable">
-                                            ${bParts.toLocaleString()} <span class="text-lg font-bold">ج.م</span>
+                                    <div>
+                                        <p class="text-xs text-slate-500 font-black mb-1">قطع الغيار</p>
+                                        <div class="text-2xl sm:text-3xl font-black font-mono text-indigo-600 leading-none">
+                                            ${bParts.toLocaleString()} <span class="text-sm font-bold">ج.م</span>
                                         </div>
                                     </div>
 
-                                    <div class="hidden sm:block h-12 w-[2px] bg-slate-200"></div>
-
-                                    <div class="text-right">
-                                        <p class="text-xs text-slate-500 font-black mb-1">إجمالي الصافي</p>
-                                        <div class="text-4xl sm:text-5xl font-black font-mono ${bNet < 0 ? 'text-red-600' : 'text-amber-600'} leading-none tracking-tight selectable">
-                                            ${bNet.toLocaleString()} <span class="text-xl font-bold">ج.م</span>
+                                    <div>
+                                        <p class="text-xs text-slate-500 font-black mb-1">صافي الإجمالي بعد الخصم</p>
+                                        <div class="text-3xl sm:text-4xl font-black font-mono ${bNet < 0 ? 'text-red-600' : 'text-amber-700'} leading-none">
+                                            ${bNet.toLocaleString()} <span class="text-base font-bold">ج.م</span>
                                         </div>
                                     </div>
                                 </div>
 
-                                <div class="text-center xl:text-left shrink-0">
-                                    <div class="text-xs font-black text-slate-500">عدد الأجهزة: <span class="font-mono text-slate-800 text-base">${batch.items.length}</span></div>
+                                <div class="text-xs font-black text-slate-500">
+                                    عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>
                                 </div>
                             </div>
                         </div>
