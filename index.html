@@ -31,7 +31,6 @@
         .row-settled { background-color: #ffffff; border-right: 6px solid #0ea5e9; }
         .row-settled:hover { background-color: #f0f9ff; }
         .selectable { user-select: text !important; }
-        .rejected-section-box { border: 2px solid #eab308; background: #ffffff; box-shadow: 0 10px 28px rgba(234, 179, 8, 0.08); }
         .settled-batch-card { border: 2px solid #cbd5e1; background: #ffffff; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); }
         .ledger-style-summary {
             background-color: #f8fafc;
@@ -125,10 +124,10 @@
         </div>
 
         <!-- نموذج إضافة جهاز -->
-        <div class="bg-white p-6 rounded-[30px] shadow-sm mb-6 border border-slate-200">
+        <div class="bg-white p-6 rounded-[30px] shadow-sm mb-4 border border-slate-200">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h2 class="text-lg font-black text-slate-800">➕ تسجيل جهاز في الصيانة</h2>
-                <span class="text-xs font-bold text-slate-400">يبدأ بحالة «جاري العمل»؛ وعند الإصلاح يصبح «تم الإصلاح»، وعند الرفض يترحل لمربع «الأجهزة المرفوضة»</span>
+                <span class="text-xs font-bold text-slate-400">اختر التبويب المناسب بالأسفل لعرض «جاري العمل» أو «تم الإصلاح» أو «المرفوضة»</span>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-4 mb-4">
@@ -178,7 +177,25 @@
             </div>
         </div>
 
-        <!-- المحتوى السفلي: شريط آخر 100 حركة على اليمين + الجداول والمربعات -->
+        <!-- أزرار تقسيم الشاشة (جاري العمل / تم الإصلاح / المرفوضة) -->
+        <div class="bg-white p-3 rounded-[26px] shadow-sm mb-6 border border-slate-200 flex flex-wrap items-center gap-2.5">
+            <button type="button" id="viewTabPending" onclick="setActiveSectionTab('pending')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-rose-600 text-white shadow-md">
+                <span>⏳ جاري العمل</span>
+                <span id="tabCountPending" class="bg-white/25 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
+            <button type="button" id="viewTabFixed" onclick="setActiveSectionTab('fixed')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-800">
+                <span>✔️ تم الإصلاح</span>
+                <span id="tabCountFixed" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
+            <button type="button" id="viewTabRejected" onclick="setActiveSectionTab('rejected')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-900">
+                <span>❌ المرفوضة</span>
+                <span id="tabCountRejected" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+        </div>
+
+        <!-- المحتوى السفلي: شريط آخر 100 حركة على اليمين + القسم المحدد -->
         <div class="flex flex-col lg:flex-row gap-6">
 
             <!-- شريط آخر 100 حركة في الجنب اليمين -->
@@ -191,31 +208,19 @@
                 </div>
             </div>
 
-            <!-- عمود الجداول والمربعات المستقلة -->
+            <!-- عمود القسم النشط والمربعات المستقلة -->
             <div class="flex-1 min-w-0 space-y-6">
 
-                <!-- 1. جدول الأجهزة قيد العمل وتم الإصلاح -->
-                <div class="bg-white rounded-[35px] shadow-sm border border-slate-200 overflow-hidden">
-                    <div class="p-5 bg-slate-50 border-b flex flex-wrap justify-between items-center gap-3">
-                        <div class="relative w-full sm:w-[24rem] flex items-center">
-                            <input type="text" id="repairedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث بالاسم، الرقم، الجهاز، القطعة، الملاحظات، أو التاريخ..." class="w-full p-4 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm selectable focus:ring-2 focus:ring-orange-500">
-                            <button type="button" onclick="document.getElementById('repairedSearchInput').value=''; renderRepairedTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
+                <!-- قسم 1: جاري العمل -->
+                <div id="sectionPendingPanel" class="bg-white rounded-[35px] shadow-sm border border-rose-200 overflow-hidden">
+                    <div class="p-5 bg-rose-50/70 border-b border-rose-100 flex flex-wrap justify-between items-center gap-3">
+                        <div class="relative w-full sm:w-[26rem] flex items-center">
+                            <input type="text" id="pendingSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في جاري العمل (الاسم، الرقم، الجهاز، الملاحظات)..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-rose-400">
+                            <button type="button" onclick="document.getElementById('pendingSearchInput').value=''; renderRepairedTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
                         </div>
-
-                        <div class="flex flex-wrap items-center gap-2.5">
-                            <div id="filteredStatsBadge" class="text-xs font-black text-slate-600 bg-white px-4 py-2.5 rounded-2xl border border-slate-200">
-                                عرض: 0 سجل
-                            </div>
-                            <button type="button" onclick="settleFixedRepairedWork()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-emerald-800 active:border-b-0 active:translate-y-1 flex items-center gap-1.5">
-                                <span>🧹 تصفية المُصلَّح</span>
-                                <span id="fixedReadyBadge" class="bg-white/20 px-2 py-0.5 rounded-lg font-mono">0</span>
-                            </button>
+                        <div id="pendingStatsBadge" class="text-xs font-black text-rose-900 bg-white px-4 py-2.5 rounded-2xl border border-rose-200">
+                            جاري العمل: 0 جهاز
                         </div>
-                    </div>
-
-                    <div class="px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-4 text-[11px] font-black text-slate-600">
-                        <span class="flex items-center gap-1.5"><span class="status-pill pill-pending">⏳ جاري العمل</span> في الأعلى</span>
-                        <span class="flex items-center gap-1.5"><span class="status-pill pill-fixed">✔️ تم الإصلاح</span> في الأسفل وجاهز للتصفية</span>
                     </div>
 
                     <div class="overflow-x-auto">
@@ -231,21 +236,66 @@
                                     <th class="p-4 text-center">إجراءات</th>
                                 </tr>
                             </thead>
-                            <tbody id="repairedTableBody" class="divide-y divide-slate-200/70"></tbody>
+                            <tbody id="pendingTableBody" class="divide-y divide-rose-100"></tbody>
                         </table>
                     </div>
                 </div>
 
-                <!-- 2. مربع مستقل للأجهزة المرفوضة -->
-                <div id="rejectedDevicesBox" class="rejected-section-box rounded-[35px] overflow-hidden">
+                <!-- قسم 2: تم الإصلاح + زر التصفية + المربعات المستقلة -->
+                <div id="sectionFixedPanel" class="hidden space-y-6">
+                    <div class="bg-white rounded-[35px] shadow-sm border border-emerald-200 overflow-hidden">
+                        <div class="p-5 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap justify-between items-center gap-3">
+                            <div class="relative w-full sm:w-[24rem] flex items-center">
+                                <input type="text" id="fixedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في تم الإصلاح..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-emerald-500">
+                                <button type="button" onclick="document.getElementById('fixedSearchInput').value=''; renderRepairedTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2.5">
+                                <div id="fixedStatsBadge" class="text-xs font-black text-emerald-900 bg-white px-4 py-2.5 rounded-2xl border border-emerald-200">
+                                    تم الإصلاح: 0 جهاز
+                                </div>
+                                <button type="button" onclick="settleFixedRepairedWork()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-emerald-800 active:border-b-0 active:translate-y-1 flex items-center gap-1.5">
+                                    <span>🧹 تصفية المُصلَّح</span>
+                                    <span id="fixedReadyBadge" class="bg-white/20 px-2 py-0.5 rounded-lg font-mono">0</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-right border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
+                                        <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
+                                        <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
+                                        <th class="p-4 text-center">تكلفة الصيانة</th>
+                                        <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
+                                        <th class="p-4 text-center">صافي التكلفة</th>
+                                        <th class="p-4 text-center">التاريخ والوقت</th>
+                                        <th class="p-4 text-center">إجراءات</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fixedTableBody" class="divide-y divide-emerald-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- حاوية المربعات المستقلة لكل عملية تصفية -->
+                    <div id="settledBatchesContainer" class="space-y-6"></div>
+                </div>
+
+                <!-- قسم 3: الأجهزة المرفوضة -->
+                <div id="sectionRejectedPanel" class="hidden rejected-section-box rounded-[35px] overflow-hidden">
                     <div class="p-5 bg-amber-500 text-white flex flex-wrap justify-between items-center gap-3">
                         <div class="font-black text-base flex items-center gap-2">
                             <span>❌ الأجهزة المرفوضة</span>
                             <span id="rejectedCountBadge" class="bg-white/25 text-white text-xs px-3 py-0.5 rounded-full font-mono">0 جهاز</span>
                         </div>
-                        <button type="button" onclick="settleRejectedWork()" class="bg-slate-900 hover:bg-slate-800 text-amber-300 px-4 py-2 rounded-xl text-xs font-black transition shadow">
-                            📦 تصفية المرفوض في مربع مستقل
-                        </button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="text" id="rejectedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في المرفوضة..." class="p-2.5 px-3.5 rounded-xl text-slate-800 text-xs font-bold outline-none bg-white selectable">
+                            <button type="button" onclick="settleRejectedWork()" class="bg-slate-900 hover:bg-slate-800 text-amber-300 px-4 py-2.5 rounded-xl text-xs font-black transition shadow">
+                                📦 تصفية المرفوض
+                            </button>
+                        </div>
                     </div>
 
                     <div class="overflow-x-auto bg-white">
@@ -283,9 +333,6 @@
                         </div>
                     </div>
                 </div>
-
-                <!-- 3. حاوية المربعات المستقلة لكل عملية تصفية -->
-                <div id="settledBatchesContainer" class="space-y-6"></div>
 
             </div>
 
@@ -414,6 +461,41 @@
         let viewingDeviceKey = null;
         let isInitialLogsLoad = true;
         let alertTimeout = null;
+        let activeSectionTab = 'pending'; // 'pending' | 'fixed' | 'rejected'
+
+        function setActiveSectionTab(tabName) {
+            activeSectionTab = tabName;
+
+            const pendingPanel = document.getElementById('sectionPendingPanel');
+            const fixedPanel = document.getElementById('sectionFixedPanel');
+            const rejectedPanel = document.getElementById('sectionRejectedPanel');
+
+            if (pendingPanel) pendingPanel.classList.toggle('hidden', tabName !== 'pending');
+            if (fixedPanel) fixedPanel.classList.toggle('hidden', tabName !== 'fixed');
+            if (rejectedPanel) rejectedPanel.classList.toggle('hidden', tabName !== 'rejected');
+
+            const btnPending = document.getElementById('viewTabPending');
+            const btnFixed = document.getElementById('viewTabFixed');
+            const btnRejected = document.getElementById('viewTabRejected');
+
+            if (btnPending) {
+                btnPending.className = tabName === 'pending'
+                    ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-rose-600 text-white shadow-md"
+                    : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-800";
+            }
+            if (btnFixed) {
+                btnFixed.className = tabName === 'fixed'
+                    ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-emerald-600 text-white shadow-md"
+                    : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-800";
+            }
+            if (btnRejected) {
+                btnRejected.className = tabName === 'rejected'
+                    ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-amber-500 text-white shadow-md"
+                    : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-900";
+            }
+
+            renderRepairedTable();
+        }
 
         function fixPhone(ph) {
             ph = String(ph || '').trim();
@@ -447,7 +529,6 @@
             return { partsTotal, netRepair, totalAmount };
         }
 
-        // الحالات الواضحة: pending = جاري العمل، fixed = تم الإصلاح، rejected = تم الرفض، settled = مُصفّى
         function getDeviceState(dev) {
             if (dev?.settled) return 'settled';
             if (dev?.status === 'rejected' || !!dev?.rejectReason) return 'rejected';
@@ -925,7 +1006,6 @@
                 });
 
                 await pushLog('تم الرفض ❌', dev, key, `سبب الرفض: ${cleanReason}`);
-                document.getElementById('rejectedDevicesBox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             } catch (err) {
                 alert("❌ تعذر تسجيل الرفض: " + err.message);
             }
@@ -1399,90 +1479,101 @@
         }
 
         function renderRepairedTable() {
-            const tbody = document.getElementById('repairedTableBody');
+            const pendingTbody = document.getElementById('pendingTableBody');
+            const fixedTbody = document.getElementById('fixedTableBody');
             const rejectedTbody = document.getElementById('rejectedTableBody');
             const batchesContainer = document.getElementById('settledBatchesContainer');
-            if (!tbody || !rejectedTbody || !batchesContainer) return;
+            if (!pendingTbody || !fixedTbody || !rejectedTbody || !batchesContainer) return;
 
-            const q = (document.getElementById('repairedSearchInput')?.value || '').toLowerCase().trim();
+            const qPending = (document.getElementById('pendingSearchInput')?.value || '').toLowerCase().trim();
+            const qFixed = (document.getElementById('fixedSearchInput')?.value || '').toLowerCase().trim();
+            const qRejected = (document.getElementById('rejectedSearchInput')?.value || '').toLowerCase().trim();
 
-            const matchesSearch = (d) => {
-                if (!q) return true;
+            const makeMatcher = (query) => (d) => {
+                if (!query) return true;
                 const partsText = Array.isArray(d.parts)
                     ? d.parts.map(p => `${p.name || ''} ${p.price || ''}`).join(' ')
                     : '';
                 const st = getDeviceState(d);
                 const statusWord = st === 'rejected' ? 'تم الرفض مرفوض رفض' : (st === 'fixed' ? 'تم الإصلاح تم الاصلاح جاهز' : 'جاري العمل');
                 const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${d.date || ''} ${partsText} ${statusWord}`.toLowerCase();
-                return hay.includes(q);
+                return hay.includes(query);
             };
 
             const sortByNewest = (a, b) => (b.timestamp || 0) - (a.timestamp || 0);
 
-            const nonSettledFiltered = repairedDevices
-                .filter(d => d && !d.deleted && !d.settled && matchesSearch(d));
+            const allPending = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'pending').sort(sortByNewest);
+            const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed').sort(sortByNewest);
+            const allRejected = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'rejected').sort(sortByNewest);
 
-            const pendingList = nonSettledFiltered
-                .filter(d => getDeviceState(d) === 'pending')
-                .sort(sortByNewest);
+            const filteredPending = allPending.filter(makeMatcher(qPending));
+            const filteredFixed = allFixed.filter(makeMatcher(qFixed));
+            const filteredRejected = allRejected.filter(makeMatcher(qRejected));
 
-            const fixedList = nonSettledFiltered
-                .filter(d => getDeviceState(d) === 'fixed')
-                .sort(sortByNewest);
-
-            const rejectedList = nonSettledFiltered
-                .filter(d => getDeviceState(d) === 'rejected')
-                .sort(sortByNewest);
-
-            const activeCombinedList = [...pendingList, ...fixedList];
-
+            // أرقام الهيدر العلوي من (جاري العمل + تم الإصلاح)
+            const activeForHeader = [...allPending, ...allFixed];
             let grandNetRepair = 0;
             let grandPartsCost = 0;
             let grandTotal = 0;
-
-            activeCombinedList.forEach(d => {
+            activeForHeader.forEach(d => {
                 const t = calcDeviceTotals(d);
                 grandNetRepair += t.netRepair;
                 grandPartsCost += t.partsTotal;
                 grandTotal += t.totalAmount;
             });
 
-            document.getElementById('totalDevicesCount').innerText = `${pendingList.length} / ${fixedList.length}`;
+            document.getElementById('totalDevicesCount').innerText = `${allPending.length} / ${allFixed.length}`;
             document.getElementById('totalPartsCostSummary').innerText = grandPartsCost.toLocaleString() + " ج.م";
             document.getElementById('totalNetProfitSummary').innerText = grandNetRepair.toLocaleString() + " ج.م";
             document.getElementById('totalRepairedAmount').innerText = grandTotal.toLocaleString() + " ج.م";
-            document.getElementById('fixedReadyBadge').innerText = fixedList.length;
-            document.getElementById('filteredStatsBadge').innerText = `جاري العمل: ${pendingList.length} | تم الإصلاح: ${fixedList.length} | صافي: ${grandNetRepair.toLocaleString()} ج`;
 
-            if (activeCombinedList.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400 font-bold">لا توجد أجهزة جاري العمل أو تم الإصلاح حالياً</td></tr>`;
+            // عدادات أزرار التقسيم
+            document.getElementById('tabCountPending').innerText = allPending.length;
+            document.getElementById('tabCountFixed').innerText = allFixed.length;
+            document.getElementById('tabCountRejected').innerText = allRejected.length;
+            document.getElementById('fixedReadyBadge').innerText = allFixed.length;
+
+            // 1. جدول جاري العمل
+            document.getElementById('pendingStatsBadge').innerText = `جاري العمل: ${filteredPending.length} جهاز`;
+            if (filteredPending.length === 0) {
+                pendingTbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400 font-bold">لا توجد أجهزة جاري العمل حالياً</td></tr>`;
             } else {
-                tbody.innerHTML = activeCombinedList.map(d => buildDeviceRowHTML(d, null)).join('');
+                pendingTbody.innerHTML = filteredPending.map(d => buildDeviceRowHTML(d, 'pending')).join('');
             }
 
-            // مربع الأجهزة المرفوضة المستقل
+            // 2. جدول تم الإصلاح
+            let fixedNetSum = 0;
+            filteredFixed.forEach(d => { fixedNetSum += calcDeviceTotals(d).netRepair; });
+            document.getElementById('fixedStatsBadge').innerText = `تم الإصلاح: ${filteredFixed.length} جهاز | صافي: ${fixedNetSum.toLocaleString()} ج`;
+            if (filteredFixed.length === 0) {
+                fixedTbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400 font-bold">لا توجد أجهزة تم إصلاحها حالياً</td></tr>`;
+            } else {
+                fixedTbody.innerHTML = filteredFixed.map(d => buildDeviceRowHTML(d, 'fixed')).join('');
+            }
+
+            // 3. جدول المرفوضة
             let rejPartsSum = 0;
             let rejNetSum = 0;
-            rejectedList.forEach(d => {
+            filteredRejected.forEach(d => {
                 const t = calcDeviceTotals(d);
                 rejPartsSum += t.partsTotal;
                 rejNetSum += t.netRepair;
             });
 
-            document.getElementById('rejectedCountBadge').innerText = `${rejectedList.length} جهاز`;
-            document.getElementById('rejectedDevicesCountLabel').innerText = rejectedList.length.toLocaleString();
+            document.getElementById('rejectedCountBadge').innerText = `${allRejected.length} جهاز`;
+            document.getElementById('rejectedDevicesCountLabel').innerText = filteredRejected.length.toLocaleString();
             document.getElementById('rejectedPartsSummary').innerHTML = `${rejPartsSum.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
             document.getElementById('rejectedNetSummary').innerHTML = `${rejNetSum.toLocaleString()} <span class="text-base font-bold">ج.م</span>`;
 
-            if (rejectedList.length === 0) {
+            if (filteredRejected.length === 0) {
                 rejectedTbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400 font-bold text-sm">لا توجد أجهزة مرفوضة حالياً</td></tr>`;
             } else {
-                rejectedTbody.innerHTML = rejectedList.map(d => buildDeviceRowHTML(d, 'rejected')).join('');
+                rejectedTbody.innerHTML = filteredRejected.map(d => buildDeviceRowHTML(d, 'rejected')).join('');
             }
 
-            // المربعات المستقلة لكل عملية تصفية
+            // 4. المربعات المستقلة لكل عملية تصفية (تظهر تحت قسم تم الإصلاح)
             const settledList = repairedDevices
-                .filter(d => d && !d.deleted && !!d.settled && matchesSearch(d))
+                .filter(d => d && !d.deleted && !!d.settled && makeMatcher(qFixed)(d))
                 .sort(sortByNewest);
 
             const batchesMap = {};
@@ -1512,7 +1603,7 @@
                             <span class="text-xs font-mono text-slate-300">0 تصفية</span>
                         </div>
                         <div class="p-8 text-center text-slate-400 font-bold text-sm bg-white">
-                            عند الضغط على زر التصفية يتم إنشاء مربع مستقل لكل تصفية بحساباته الكاملة
+                            اضغط «🧹 تصفية المُصلَّح» لإنشاء مربع تصفية مستقل بحساباته الكاملة
                         </div>
                     </div>
                 `;
