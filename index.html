@@ -128,7 +128,7 @@
         <div class="bg-white p-6 rounded-[30px] shadow-sm mb-4 border border-slate-200">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h2 class="text-lg font-black text-slate-800">➕ تسجيل جهاز في الصيانة</h2>
-                <span class="text-xs font-bold text-slate-400">اختر التبويب المناسب بالأسفل لعرض «جاري العمل» أو «تم الإصلاح» أو «المرفوضة»</span>
+                <span class="text-xs font-bold text-slate-400">اختر التبويب المناسب بالأسفل لعرض «جاري العمل» أو «تم الإصلاح» أو «المرفوضة» أو «التصفيات»</span>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-4 mb-4">
@@ -178,7 +178,7 @@
             </div>
         </div>
 
-        <!-- أزرار تقسيم الشاشة (جاري العمل / تم الإصلاح / المرفوضة) -->
+        <!-- أزرار تقسيم الشاشة (جاري العمل / تم الإصلاح / المرفوضة / التصفيات) -->
         <div class="bg-white p-3 rounded-[26px] shadow-sm mb-6 border border-slate-200 flex flex-wrap items-center gap-2.5">
             <button type="button" id="viewTabPending" onclick="setActiveSectionTab('pending')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-rose-600 text-white shadow-md">
                 <span>⏳ جاري العمل</span>
@@ -193,6 +193,11 @@
             <button type="button" id="viewTabRejected" onclick="setActiveSectionTab('rejected')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-900">
                 <span>❌ المرفوضة</span>
                 <span id="tabCountRejected" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
+            <button type="button" id="viewTabSettled" onclick="setActiveSectionTab('settled')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-sky-900">
+                <span>📦 التصفيات</span>
+                <span id="tabCountSettled" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
             </button>
         </div>
 
@@ -209,7 +214,7 @@
                 </div>
             </div>
 
-            <!-- عمود القسم النشط والمربعات المستقلة -->
+            <!-- عمود القسم النشط -->
             <div class="flex-1 min-w-0 space-y-6">
 
                 <!-- قسم 1: جاري العمل -->
@@ -242,75 +247,70 @@
                     </div>
                 </div>
 
-                <!-- قسم 2: تم الإصلاح + فوتر الإجماليات + زر التصفية + المربعات المستقلة -->
-                <div id="sectionFixedPanel" class="hidden space-y-6">
-                    <div class="bg-white rounded-[35px] shadow-sm border border-emerald-200 overflow-hidden">
-                        <div class="p-5 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap justify-between items-center gap-3">
-                            <div class="relative w-full sm:w-[24rem] flex items-center">
-                                <input type="text" id="fixedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في تم الإصلاح..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-emerald-500">
-                                <button type="button" onclick="document.getElementById('fixedSearchInput').value=''; renderRepairedTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
-                            </div>
-
-                            <div class="flex flex-wrap items-center gap-2.5">
-                                <div id="fixedStatsBadge" class="text-xs font-black text-emerald-900 bg-white px-4 py-2.5 rounded-2xl border border-emerald-200">
-                                    تم الإصلاح: 0 جهاز
-                                </div>
-                                <button type="button" onclick="settleFixedRepairedWork()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-emerald-800 active:border-b-0 active:translate-y-1 flex items-center gap-1.5">
-                                    <span>🧹 تصفية المُصلَّح</span>
-                                    <span id="fixedReadyBadge" class="bg-white/20 px-2 py-0.5 rounded-lg font-mono">0</span>
-                                </button>
-                            </div>
+                <!-- قسم 2: تم الإصلاح + زر التصفية + فوتر الإجماليات -->
+                <div id="sectionFixedPanel" class="hidden bg-white rounded-[35px] shadow-sm border border-emerald-200 overflow-hidden">
+                    <div class="p-5 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap justify-between items-center gap-3">
+                        <div class="relative w-full sm:w-[24rem] flex items-center">
+                            <input type="text" id="fixedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في تم الإصلاح..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-emerald-500">
+                            <button type="button" onclick="document.getElementById('fixedSearchInput').value=''; renderRepairedTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
                         </div>
 
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-right border-collapse">
-                                <thead>
-                                    <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
-                                        <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
-                                        <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
-                                        <th class="p-4 text-center">تكلفة الصيانة</th>
-                                        <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
-                                        <th class="p-4 text-center">صافي التكلفة</th>
-                                        <th class="p-4 text-center">التاريخ والوقت</th>
-                                        <th class="p-4 text-center">إجراءات</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="fixedTableBody" class="divide-y divide-emerald-100"></tbody>
-                            </table>
-                        </div>
-
-                        <!-- فوتر إجمالي الحسابات أسفل قائمة الأجهزة التي تم إصلاحها بنفس شكل الصورة -->
-                        <div class="p-5 bg-white border-t-2 border-emerald-100">
-                            <div class="ledger-style-summary p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
-                                <div class="flex flex-wrap items-center gap-6 sm:gap-10">
-                                    <div>
-                                        <p class="text-xs text-slate-500 font-black mb-1">الإجمالي</p>
-                                        <div id="fixedFooterWorkTotal" class="text-2xl sm:text-3xl font-black font-mono text-emerald-600 leading-none">
-                                            0 <span class="text-sm font-bold">ج.م</span>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <p class="text-xs text-slate-500 font-black mb-1">قطع الغيار</p>
-                                        <div id="fixedFooterPartsTotal" class="text-2xl sm:text-3xl font-black font-mono text-indigo-600 leading-none">
-                                            0 <span class="text-sm font-bold">ج.م</span>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <p class="text-xs text-slate-500 font-black mb-1">صافي الإجمالي بعد الخصم</p>
-                                        <div id="fixedFooterNetTotal" class="text-3xl sm:text-4xl font-black font-mono text-amber-700 leading-none">
-                                            0 <span class="text-base font-bold">ج.م</span>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="text-xs font-black text-slate-500">
-                                    عدد المُصلَّح: <span id="fixedFooterCount" class="font-mono text-slate-800 text-sm">0</span>
-                                </div>
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <div id="fixedStatsBadge" class="text-xs font-black text-emerald-900 bg-white px-4 py-2.5 rounded-2xl border border-emerald-200">
+                                تم الإصلاح: 0 جهاز
                             </div>
+                            <button type="button" onclick="settleFixedRepairedWork()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-emerald-800 active:border-b-0 active:translate-y-1 flex items-center gap-1.5">
+                                <span>🧹 تصفية المُصلَّح</span>
+                                <span id="fixedReadyBadge" class="bg-white/20 px-2 py-0.5 rounded-lg font-mono">0</span>
+                            </button>
                         </div>
                     </div>
 
-                    <!-- حاوية المربعات المستقلة لكل عملية تصفية -->
-                    <div id="settledBatchesContainer" class="space-y-6"></div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-right border-collapse">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
+                                    <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
+                                    <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
+                                    <th class="p-4 text-center">تكلفة الصيانة</th>
+                                    <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
+                                    <th class="p-4 text-center">صافي التكلفة</th>
+                                    <th class="p-4 text-center">التاريخ والوقت</th>
+                                    <th class="p-4 text-center">إجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fixedTableBody" class="divide-y divide-emerald-100"></tbody>
+                        </table>
+                    </div>
+
+                    <!-- فوتر إجمالي الحسابات أسفل قائمة الأجهزة التي تم إصلاحها -->
+                    <div class="p-5 bg-white border-t-2 border-emerald-100">
+                        <div class="ledger-style-summary p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+                            <div class="flex flex-wrap items-center gap-6 sm:gap-10">
+                                <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">الإجمالي</p>
+                                    <div id="fixedFooterWorkTotal" class="text-2xl sm:text-3xl font-black font-mono text-emerald-600 leading-none">
+                                        0 <span class="text-sm font-bold">ج.م</span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">قطع الغيار</p>
+                                    <div id="fixedFooterPartsTotal" class="text-2xl sm:text-3xl font-black font-mono text-indigo-600 leading-none">
+                                        0 <span class="text-sm font-bold">ج.م</span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">صافي الإجمالي بعد الخصم</p>
+                                    <div id="fixedFooterNetTotal" class="text-3xl sm:text-4xl font-black font-mono text-amber-700 leading-none">
+                                        0 <span class="text-base font-bold">ج.م</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="text-xs font-black text-slate-500">
+                                عدد المُصلَّح: <span id="fixedFooterCount" class="font-mono text-slate-800 text-sm">0</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- قسم 3: الأجهزة المرفوضة -->
@@ -362,6 +362,22 @@
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <!-- قسم 4: التصفيات المستقلة (في زر لوحده) -->
+                <div id="sectionSettledPanel" class="hidden space-y-6">
+                    <div class="bg-white p-5 rounded-[30px] shadow-sm border border-sky-200 flex flex-wrap justify-between items-center gap-3">
+                        <div class="relative w-full sm:w-[26rem] flex items-center">
+                            <input type="text" id="settledSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في التصفيات..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-slate-50 selectable focus:ring-2 focus:ring-sky-400">
+                            <button type="button" onclick="document.getElementById('settledSearchInput').value=''; renderRepairedTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
+                        </div>
+                        <div id="settledBatchesSummaryBadge" class="text-xs font-black text-sky-900 bg-sky-50 px-4 py-2.5 rounded-2xl border border-sky-200">
+                            عدد التصفيات: 0
+                        </div>
+                    </div>
+
+                    <!-- حاوية المربعات المستقلة لكل عملية تصفية -->
+                    <div id="settledBatchesContainer" class="space-y-6"></div>
                 </div>
 
             </div>
@@ -499,14 +515,17 @@
             const pendingPanel = document.getElementById('sectionPendingPanel');
             const fixedPanel = document.getElementById('sectionFixedPanel');
             const rejectedPanel = document.getElementById('sectionRejectedPanel');
+            const settledPanel = document.getElementById('sectionSettledPanel');
 
             if (pendingPanel) pendingPanel.classList.toggle('hidden', tabName !== 'pending');
             if (fixedPanel) fixedPanel.classList.toggle('hidden', tabName !== 'fixed');
             if (rejectedPanel) rejectedPanel.classList.toggle('hidden', tabName !== 'rejected');
+            if (settledPanel) settledPanel.classList.toggle('hidden', tabName !== 'settled');
 
             const btnPending = document.getElementById('viewTabPending');
             const btnFixed = document.getElementById('viewTabFixed');
             const btnRejected = document.getElementById('viewTabRejected');
+            const btnSettled = document.getElementById('viewTabSettled');
 
             if (btnPending) {
                 btnPending.className = tabName === 'pending'
@@ -522,6 +541,11 @@
                 btnRejected.className = tabName === 'rejected'
                     ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-amber-500 text-white shadow-md"
                     : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-900";
+            }
+            if (btnSettled) {
+                btnSettled.className = tabName === 'settled'
+                    ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-sky-600 text-white shadow-md"
+                    : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-sky-900";
             }
 
             renderRepairedTable();
@@ -1054,7 +1078,7 @@
                 workSum += t.totalAmount;
             });
 
-            if (!confirm(`تأكيد تصفية (${targets.length}) جهاز في مربع مستقل؟\nإجمالي الشغل: ${workSum.toLocaleString()} ج.م\nإجمالي قطع الغيار: ${partsSum.toLocaleString()} ج.م\nإجمالي الصافي: ${netSum.toLocaleString()} ج.م`)) {
+            if (!confirm(`تأكيد تصفية (${targets.length}) جهاز في مربع مستقل؟\nالإجمالي: ${workSum.toLocaleString()} ج.م\nقطع الغيار: ${partsSum.toLocaleString()} ج.م\nصافي الإجمالي بعد الخصم: ${netSum.toLocaleString()} ج.م`)) {
                 return;
             }
 
@@ -1078,12 +1102,12 @@
                 await pushLog(`${batchTitlePrefix} (${targets.length} جهاز) 📦`, {
                     ownerName: `تصفية مستقلة (${targets.length} جهاز)`,
                     ownerPhone: '',
-                    deviceModel: `شغل: ${workSum.toLocaleString()} ج | قطع: ${partsSum.toLocaleString()} ج | صافي: ${netSum.toLocaleString()} ج`,
+                    deviceModel: `إجمالي: ${workSum.toLocaleString()} ج | قطع: ${partsSum.toLocaleString()} ج | صافي: ${netSum.toLocaleString()} ج`,
                     parts: [],
                     repairCost: netSum,
                     totalAmount: workSum
                 }, '');
-                document.getElementById('settledBatchesContainer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                setActiveSectionTab('settled');
             } catch (err) {
                 alert("❌ تعذر إتمام التصفية: " + err.message);
             }
@@ -1188,7 +1212,7 @@
 
                 <div class="space-y-3 pt-1">
                     <div class="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 flex justify-between items-center">
-                        <span class="text-xs text-emerald-800 font-black">1. إجمالي الشغل (تكلفة الصيانة)</span>
+                        <span class="text-xs text-emerald-800 font-black">1. الإجمالي</span>
                         <span class="font-mono font-black text-lg text-emerald-800">${totalAmount.toLocaleString()} ج.م</span>
                     </div>
 
@@ -1201,7 +1225,7 @@
                     </div>
 
                     <div class="bg-amber-50 p-3.5 rounded-2xl border border-amber-200 flex justify-between items-center">
-                        <span class="text-xs text-amber-800 font-black">3. إجمالي الصافي</span>
+                        <span class="text-xs text-amber-800 font-black">3. صافي الإجمالي بعد الخصم</span>
                         <span class="font-mono font-black text-lg ${netRepair < 0 ? 'text-red-600' : 'text-amber-800'}">${netRepair.toLocaleString()} ج.م</span>
                     </div>
                 </div>
@@ -1265,9 +1289,9 @@
                     `العطل/الإصلاح: ${dev.issueDesc || '-'}`,
                     dev.receiveNotes ? `ملاحظات الاستلام: ${dev.receiveNotes}` : null,
                     dev.rejectReason ? `سبب الرفض: ${dev.rejectReason}` : null,
-                    `إجمالي الشغل: ${totalAmount} ج.م`,
+                    `الإجمالي: ${totalAmount} ج.م`,
                     `قطع الغيار: ${partsSummary} (إجمالي القطع: ${partsTotal} ج.م)`,
-                    `إجمالي الصافي: ${netRepair} ج.م`,
+                    `صافي الإجمالي بعد الخصم: ${netRepair} ج.م`,
                     `التاريخ: ${dev.date || ''}`
                 ].filter(Boolean).join('\n');
                 navigator.clipboard?.writeText(text).then(() => {
@@ -1296,11 +1320,11 @@
                             <p><strong>التاريخ والوقت:</strong> <span dir="ltr">${escapeHtml(dev.date || '')}</span></p>
                         </div>
                         <div class="box">
-                            <p style="font-size:16px"><strong>1. إجمالي الشغل:</strong> ${totalAmount.toLocaleString()} ج.م</p>
+                            <p style="font-size:16px"><strong>1. الإجمالي:</strong> ${totalAmount.toLocaleString()} ج.م</p>
                             <strong>2. قطع الغيار المستخدمة:</strong>
                             <ul>${partsSummary}</ul>
                             <p><strong>إجمالي القطع:</strong> ${partsTotal.toLocaleString()} ج.م</p>
-                            <p style="font-size:18px"><strong>3. إجمالي الصافي:</strong> ${netRepair.toLocaleString()} ج.م</p>
+                            <p style="font-size:18px"><strong>3. صافي الإجمالي بعد الخصم:</strong> ${netRepair.toLocaleString()} ج.م</p>
                         </div>
                     </body></html>
                 `);
@@ -1518,6 +1542,7 @@
             const qPending = (document.getElementById('pendingSearchInput')?.value || '').toLowerCase().trim();
             const qFixed = (document.getElementById('fixedSearchInput')?.value || '').toLowerCase().trim();
             const qRejected = (document.getElementById('rejectedSearchInput')?.value || '').toLowerCase().trim();
+            const qSettled = (document.getElementById('settledSearchInput')?.value || '').toLowerCase().trim();
 
             const makeMatcher = (query) => (d) => {
                 if (!query) return true;
@@ -1535,12 +1560,12 @@
             const allPending = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'pending').sort(sortByNewest);
             const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed').sort(sortByNewest);
             const allRejected = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'rejected').sort(sortByNewest);
+            const allSettled = repairedDevices.filter(d => d && !d.deleted && !!d.settled).sort(sortByNewest);
 
             const filteredPending = allPending.filter(makeMatcher(qPending));
             const filteredFixed = allFixed.filter(makeMatcher(qFixed));
             const filteredRejected = allRejected.filter(makeMatcher(qRejected));
 
-            // أرقام الهيدر العلوي من (جاري العمل + تم الإصلاح)
             const activeForHeader = [...allPending, ...allFixed];
             let grandNetRepair = 0;
             let grandPartsCost = 0;
@@ -1557,7 +1582,6 @@
             document.getElementById('totalNetProfitSummary').innerText = grandNetRepair.toLocaleString() + " ج.م";
             document.getElementById('totalRepairedAmount').innerText = grandTotal.toLocaleString() + " ج.م";
 
-            // عدادات أزرار التقسيم
             document.getElementById('tabCountPending').innerText = allPending.length;
             document.getElementById('tabCountFixed').innerText = allFixed.length;
             document.getElementById('tabCountRejected').innerText = allRejected.length;
@@ -1571,7 +1595,7 @@
                 pendingTbody.innerHTML = filteredPending.map(d => buildDeviceRowHTML(d, 'pending')).join('');
             }
 
-            // 2. جدول تم الإصلاح + إجماليات الفوتر
+            // 2. جدول تم الإصلاح + فوتر الإجماليات
             let fixedWorkSum = 0;
             let fixedPartsSum = 0;
             let fixedNetSum = 0;
@@ -1616,13 +1640,9 @@
                 rejectedTbody.innerHTML = filteredRejected.map(d => buildDeviceRowHTML(d, 'rejected')).join('');
             }
 
-            // 4. المربعات المستقلة لكل عملية تصفية (تظهر تحت قسم تم الإصلاح)
-            const settledList = repairedDevices
-                .filter(d => d && !d.deleted && !!d.settled && makeMatcher(qFixed)(d))
-                .sort(sortByNewest);
-
+            // 4. المربعات المستقلة لكل عملية تصفية داخل زر التصفيات
             const batchesMap = {};
-            settledList.forEach(d => {
+            allSettled.forEach(d => {
                 const bId = d.settledBatch || 'batch_default';
                 if (!batchesMap[bId]) {
                     batchesMap[bId] = {
@@ -1638,26 +1658,37 @@
                 }
             });
 
-            const orderedBatches = Object.values(batchesMap).sort((a, b) => b.settledTs - a.settledTs);
+            const allOrderedBatches = Object.values(batchesMap).sort((a, b) => b.settledTs - a.settledTs);
+            document.getElementById('tabCountSettled').innerText = allOrderedBatches.length;
 
-            if (orderedBatches.length === 0) {
+            const filteredBatches = allOrderedBatches
+                .map(batch => ({
+                    ...batch,
+                    items: batch.items.filter(makeMatcher(qSettled))
+                }))
+                .filter(batch => !qSettled || batch.items.length > 0);
+
+            document.getElementById('settledBatchesSummaryBadge').innerText = `عدد التصفيات: ${filteredBatches.length}`;
+
+            if (filteredBatches.length === 0) {
                 batchesContainer.innerHTML = `
                     <div class="settled-batch-card rounded-[35px] overflow-hidden">
                         <div class="p-5 bg-slate-800 text-white flex justify-between items-center">
-                            <span class="font-black text-base">📦 سجل التصفيات المستقلة</span>
+                            <span class="font-black text-base">📦 التصفيات المستقلة</span>
                             <span class="text-xs font-mono text-slate-300">0 تصفية</span>
                         </div>
                         <div class="p-8 text-center text-slate-400 font-bold text-sm bg-white">
-                            اضغط «🧹 تصفية المُصلَّح» لإنشاء مربع تصفية مستقل بحساباته الكاملة
+                            لا توجد تصفيات مسجلة بعد — اضغط «🧹 تصفية المُصلَّح» داخل قسم تم الإصلاح لإنشاء مربع تصفية مستقل
                         </div>
                     </div>
                 `;
                 return;
             }
 
-            const totalBatchesCount = orderedBatches.length;
-            batchesContainer.innerHTML = orderedBatches.map((batch, idx) => {
-                const batchNumber = totalBatchesCount - idx;
+            const totalBatchesCount = allOrderedBatches.length;
+            batchesContainer.innerHTML = filteredBatches.map((batch) => {
+                const originalIndex = allOrderedBatches.findIndex(b => b.batchId === batch.batchId);
+                const batchNumber = totalBatchesCount - originalIndex;
                 let bNet = 0;
                 let bWork = 0;
                 let bParts = 0;
@@ -1815,7 +1846,7 @@
                 return;
             }
 
-            const headers = ["الحالة", "رقم التصفية", "اسم صاحب الجهاز", "رقم التليفون", "نوع الجهاز", "العطل/الإصلاح", "ملاحظات الاستلام", "سبب الرفض", "إجمالي الشغل", "القطع وأسعارها", "إجمالي القطع", "إجمالي الصافي", "التاريخ والوقت"];
+            const headers = ["الحالة", "رقم التصفية", "اسم صاحب الجهاز", "رقم التليفون", "نوع الجهاز", "العطل/الإصلاح", "ملاحظات الاستلام", "سبب الرفض", "الإجمالي", "القطع وأسعارها", "قطع الغيار", "صافي الإجمالي بعد الخصم", "التاريخ والوقت"];
             const csvLines = [headers.join(',')];
 
             rows.forEach(d => {
