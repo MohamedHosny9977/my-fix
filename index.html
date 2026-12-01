@@ -134,7 +134,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-4 mb-4">
                 <div>
                     <label class="block text-xs font-black text-slate-600 mb-1.5">اسم صاحب الجهاز *</label>
-                    <input type="text" id="rOwnerName" list="repNamesList" placeholder="مثال: أحمد محمد" class="w-full p-3 border rounded-2xl outline-none focus:ring-2 focus:ring-orange-500 bg-slate-50 font-bold selectable">
+                    <input type="text" id="rOwnerName" required list="repNamesList" placeholder="مثال: أحمد محمد" class="w-full p-3 border rounded-2xl outline-none focus:ring-2 focus:ring-orange-500 bg-slate-50 font-bold selectable">
                 </div>
                 <div>
                     <label class="block text-xs font-black text-slate-600 mb-1.5">رقم التليفون *</label>
@@ -149,8 +149,8 @@
                     <input type="number" id="rTotalPrice" min="0" step="any" placeholder="0" oninput="updateFormPreview()" class="w-full p-3 border-2 border-emerald-300 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 bg-emerald-50/40 font-mono font-black text-emerald-800 selectable">
                 </div>
                 <div>
-                    <label class="block text-xs font-black text-slate-600 mb-1.5">العطل / تفاصيل الإصلاح</label>
-                    <input type="text" id="rIssueDesc" placeholder="مثال: تغيير سوكت شاشة" class="w-full p-3 border rounded-2xl outline-none focus:ring-2 focus:ring-orange-500 bg-slate-50 selectable">
+                    <label class="block text-xs font-black text-slate-600 mb-1.5">العطل / تفاصيل الإصلاح *</label>
+                    <input type="text" id="rIssueDesc"  required placeholder="مثال: تغيير سوكت شاشة" class="w-full p-3 border rounded-2xl outline-none focus:ring-2 focus:ring-orange-500 bg-slate-50 selectable">
                 </div>
                 <div>
                     <label class="block text-xs font-black text-amber-800 mb-1.5">ملاحظات الاستلام 📌</label>
@@ -958,8 +958,11 @@
             const receiveNotes = document.getElementById('rReceiveNotes').value.trim();
             const parts = collectPartsFromContainer('addPartsContainer');
 
-            if (!ownerName || !deviceModel) {
-                alert("⚠️ يرجى إدخال اسم صاحب الجهاز ونوع الجهاز!");
+            if (!ownerName || !deviceModel || !issueDesc) {
+                alert("⚠️ يرجى إدخال اسم صاحب الجهاز ونوع الجهاز والعطل!");
+                if (!ownerName) document.getElementById('rOwnerName').focus();
+                else if (!deviceModel) document.getElementById('rDeviceModel').focus();
+                else if (!issueDesc) document.getElementById('rIssueDesc').focus();
                 return;
             }
 
