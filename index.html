@@ -10,6 +10,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-database-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
     <style>
         body { font-family: 'Tajawal', sans-serif; background-color: #f8fafc; text-align: right; padding-bottom: 60px; }
@@ -530,6 +531,193 @@
         const auth = firebase.auth();
         const database = firebase.database();
 
+        // ===== نسخة احتياطية على Supabase (مزامنة جانبية لا تؤثر على فايرباس إطلاقًا) =====
+        const SUPABASE_URL = 'https://flaextueojapxpyidzpt.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZsYWV4dHVlb2phcHhweWlkenB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDM4MjMsImV4cCI6MjExMTgxOTgyM30.HJ_Knv5191KnZQFPVcZKzcsVgShxmfr6sQlezWPEHFA';
+        const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let firebaseConnected = false;
+        let sbFallbackActive = false;
+        let sbFallbackTimer = null;
+        let sbPollTimer = null;
+
+        function sbCleanLocal(o) {
+            if (!o) return {};
+            const c = Object.assign({}, o);
+            delete c._key;
+            return c;
+        }
+
+        function sbMirrorSet(fullPath, data) {
+            try {
+                const segs = fullPath.split('/');
+                const table = segs[0];
+                const key = segs[1];
+                if (!table || !key || !data) return;
+                sbSend([{ table: table, key: key, data: data }]);
+            } catch (e) { console.warn('Supabase mirror:', e); }
+        }
+
+        function sbMirrorUpdate(fullPath, updates) {
+            try {
+                const segs = fullPath.split('/');
+                const table = segs[0];
+                if (!table || !updates) return;
+                const localList = (table === 'repaired_logs') ? repairedLogs : repairedDevices;
+                const rows = [];
+                if (segs.length > 1) {
+                    const key = segs[1];
+                    const local = localList.find(d => d && d._key === key);
+                    rows.push({ key: key, data: Object.assign(sbCleanLocal(local), updates) });
+                } else {
+                    const byKey = {};
+                    Object.keys(updates).forEach((k) => {
+                        const parts = k.split('/');
+                        const key = parts[0];
+                        const field = parts.slice(1).join('/');
+                        if (!field) return;
+                        if (!byKey[key]) byKey[key] = {};
+                        byKey[key][field] = updates[k];
+                    });
+                    Object.keys(byKey).forEach((key) => {
+                        const local = localList.find(d => d && d._key === key);
+                        rows.push({ key: key, data: Object.assign(sbCleanLocal(local), byKey[key]) });
+                    });
+                }
+                if (rows.length) {
+                    sbSend(rows.map(r => ({ table: table, key: r.key, data: r.data })));
+                }
+            } catch (e) { console.warn('Supabase mirror:', e); }
+        }
+
+        function scheduleSupabaseFallback() {
+            if (sbFallbackTimer) return;
+            sbFallbackTimer = setTimeout(() => {
+                sbFallbackTimer = null;
+                if (!firebaseConnected) activateSupabaseFallback();
+            }, 8000);
+        }
+
+        async function activateSupabaseFallback() {
+            if (sbFallbackActive) return;
+            sbFallbackActive = true;
+            await loadFromSupabaseBackup();
+            if (!sbPollTimer) {
+                sbPollTimer = setInterval(() => {
+                    if (!firebaseConnected) loadFromSupabaseBackup();
+                }, 30000);
+            }
+        }
+
+        async function loadFromSupabaseBackup() {
+            try {
+                const [devRes, logRes] = await Promise.all([
+                    sb.from('repaired_devices').select('key, data'),
+                    sb.from('repaired_logs').select('key, data')
+                ]);
+                if (devRes.error || logRes.error) {
+                    console.warn('Supabase backup read failed:', (devRes.error || logRes.error).message);
+                    return;
+                }
+                repairedDevices = (devRes.data || []).map(r => Object.assign({}, r.data, { _key: r.key }));
+                repairedLogs = (logRes.data || []).map(r => Object.assign({}, r.data, { _key: r.key }));
+                persistAndRender();
+                updateSyncStatus('orange', 'وضع الطوارئ: القراءة من النسخة الاحتياطية ⚠️');
+            } catch (e) {
+                console.warn('Supabase backup read error:', e);
+            }
+        }
+
+        // ===== مصادقة Supabase بنفس بيانات الدخول (تسجيل تلقائي أول مرة) =====
+        let sbSignedIn = false;
+
+        async function sbEnsureAuth(email, pass) {
+            try {
+                if (!email || !pass) return;
+                const r1 = await sb.auth.signInWithPassword({ email: email, password: pass });
+                if (r1.error) {
+                    const r2 = await sb.auth.signUp({ email: email, password: pass });
+                    if (r2.error) {
+                        const r3 = await sb.auth.signInWithPassword({ email: email, password: pass });
+                        if (r3.error) { console.warn('Supabase auth:', r3.error.message); return; }
+                    }
+                }
+                sbSignedIn = true;
+                sbFlushQueue();
+                sbReconcileOnce();
+            } catch (e) { console.warn('Supabase auth:', e); }
+        }
+
+        // ===== طابور إعادة محاولة: لا يضيع أي سجل لو Supabase فشل مؤقتًا =====
+        const SB_QUEUE_KEY = 'sb_mirror_queue_v1';
+
+        function sbQueueLoad() {
+            try { return JSON.parse(localStorage.getItem(SB_QUEUE_KEY) || '[]'); } catch (e) { return []; }
+        }
+
+        function sbQueueSave(q) {
+            try { localStorage.setItem(SB_QUEUE_KEY, JSON.stringify(q.slice(-500))); } catch (e) {}
+        }
+
+        function sbEnqueue(table, key, data) {
+            try {
+                const q = sbQueueLoad().filter(item => !(item.table === table && item.key === key));
+                q.push({ table: table, key: key, data: data, ts: Date.now() });
+                sbQueueSave(q);
+            } catch (e) {}
+        }
+
+        async function sbSend(rows) {
+            for (const r of rows) {
+                try {
+                    const res = await sb.from(r.table).upsert({ key: r.key, data: r.data }, { onConflict: 'key' });
+                    if (res.error) {
+                        console.warn('Supabase mirror:', res.error.message);
+                        sbEnqueue(r.table, r.key, r.data);
+                    }
+                } catch (e) {
+                    console.warn('Supabase mirror:', e);
+                    sbEnqueue(r.table, r.key, r.data);
+                }
+            }
+        }
+
+        async function sbFlushQueue() {
+            const q = sbQueueLoad();
+            if (!q.length) return;
+            const remaining = [];
+            for (const item of q) {
+                try {
+                    const res = await sb.from(item.table).upsert({ key: item.key, data: item.data }, { onConflict: 'key' });
+                    if (res.error) remaining.push(item);
+                } catch (e) { remaining.push(item); }
+            }
+            sbQueueSave(remaining);
+        }
+        setInterval(() => { sbFlushQueue(); }, 60000);
+
+        // ===== مطابقة أول مرة: أي سجل في فايرباس ومش في Supabase يترفع =====
+        let sbReconciled = false;
+        async function sbReconcileOnce() {
+            if (sbReconciled) return;
+            sbReconciled = true;
+            try {
+                const [devRes, logRes] = await Promise.all([
+                    sb.from('repaired_devices').select('key'),
+                    sb.from('repaired_logs').select('key')
+                ]);
+                if (devRes.error || logRes.error) { sbReconciled = false; return; }
+                const devKeys = new Set((devRes.data || []).map(r => r.key));
+                const logKeys = new Set((logRes.data || []).map(r => r.key));
+                const rows = [];
+                repairedDevices.forEach(d => { if (d && d._key && !devKeys.has(d._key)) rows.push({ table: 'repaired_devices', key: d._key, data: sbCleanLocal(d) }); });
+                repairedLogs.forEach(l => { if (l && l._key && !logKeys.has(l._key)) rows.push({ table: 'repaired_logs', key: l._key, data: sbCleanLocal(l) }); });
+                for (let i = 0; i < rows.length; i += 50) {
+                    await sbSend(rows.slice(i, i + 50));
+                }
+            } catch (e) { sbReconciled = false; console.warn('Supabase reconcile:', e); }
+        }
+
         const DEVICES_PATH = 'repaired_devices';
         const LOGS_PATH = 'repaired_logs';
         const LOCAL_DEVICES_KEY = 'RepairedDevices_Standalone_Cache';
@@ -749,10 +937,18 @@
             try {
                 await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
                 await auth.signInWithEmailAndPassword(email, pass);
+                sbEnsureAuth(email, pass);
                 localStorage.setItem('repaired_email_save', email);
                 localStorage.setItem('repaired_pass_save', pass);
                 showApp();
             } catch (error) {
+                const netErr = error && (error.code === 'auth/network-request-failed' || error.code === 'auth/internal-error' || error.code === 'auth/timeout');
+                if (netErr && confirm('فايرباس غير متاح حاليًا ⚠️\nهل تريد فتح وضع الطوارئ للقراءة من النسخة الاحتياطية؟')) {
+                    sbEnsureAuth(email, pass);
+                    showApp();
+                    activateSupabaseFallback();
+                    return;
+                }
                 msg.innerText = "❌ البريد الإلكتروني أو كلمة المرور غير صحيحة!";
                 msg.className = "text-xs text-red-500 mb-4 font-bold";
                 btn.innerText = "دخول 🚀";
@@ -789,6 +985,7 @@
 
             renderAll();
             updateSyncStatus('orange', 'جاري المزامنة...');
+            setTimeout(() => { sbFlushQueue(); sbReconcileOnce(); }, 20000);
 
             const devRef = database.ref(DEVICES_PATH);
             const logRef = database.ref(LOGS_PATH);
@@ -863,9 +1060,18 @@
 
             logRef.once('value', () => { isInitialLogsLoad = false; });
 
+            devRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
+            logRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
+
             database.ref('.info/connected').on('value', (snap) => {
-                if (snap.val() === true) updateSyncStatus('green', 'متصل ومحفوظ أونلاين ✅');
-                else updateSyncStatus('red', 'غير متصل 🔒');
+                if (snap.val() === true) {
+                    firebaseConnected = true;
+                    updateSyncStatus('green', 'متصل ومحفوظ أونلاين ✅');
+                } else {
+                    firebaseConnected = false;
+                    updateSyncStatus('red', 'غير متصل 🔒');
+                    scheduleSupabaseFallback();
+                }
             });
         }
 
@@ -976,7 +1182,7 @@
         async function pushLog(actionLabel, deviceData, deviceKey, extraNote = '') {
             const totals = calcDeviceTotals(deviceData);
             const logId = Date.now() + '_' + Math.floor(Math.random() * 1000);
-            await database.ref(`${LOGS_PATH}/${logId}`).set({
+            const logData = {
                 id: logId,
                 deviceKey: deviceKey || '',
                 action: actionLabel,
@@ -990,7 +1196,9 @@
                 totalAmount: totals.totalAmount,
                 date: new Date().toLocaleString('ar-EG'),
                 timestamp: Date.now()
-            });
+            };
+            await database.ref(`${LOGS_PATH}/${logId}`).set(logData);
+            sbMirrorSet(`${LOGS_PATH}/${logId}`, logData);
         }
 
         async function saveRepairedDevice() {
@@ -1041,6 +1249,7 @@
 
             try {
                 await database.ref(`${DEVICES_PATH}/${newKey}`).set(record);
+                sbMirrorSet(`${DEVICES_PATH}/${newKey}`, record);
                 await pushLog('جاري العمل ⏳', record, newKey, receiveNotes);
 
                 document.getElementById('rOwnerName').value = '';
@@ -1065,13 +1274,15 @@
             const nowTs = Date.now();
 
             try {
-                await database.ref(`${DEVICES_PATH}/${key}`).update({
+                const upd = {
                     isFixed: nextFixedState,
                     status: nextFixedState ? 'fixed' : 'pending',
                     rejectReason: nextFixedState ? '' : (dev.rejectReason || ''),
                     fixedTimestamp: nextFixedState ? nowTs : null,
                     updatedAt: nowTs
-                });
+                };
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
 
                 await pushLog(
                     nextFixedState ? 'تم الإصلاح ✔️' : 'جاري العمل ⏳',
@@ -1098,13 +1309,15 @@
             const nowTs = Date.now();
 
             try {
-                await database.ref(`${DEVICES_PATH}/${key}`).update({
+                const upd = {
                     status: 'rejected',
                     isFixed: false,
                     rejectReason: cleanReason,
                     rejectedTimestamp: nowTs,
                     updatedAt: nowTs
-                });
+                };
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
 
                 await pushLog('تم الرفض ❌', dev, key, `سبب الرفض: ${cleanReason}`);
             } catch (err) {
@@ -1146,6 +1359,7 @@
 
             try {
                 await database.ref(DEVICES_PATH).update(updates);
+                sbMirrorUpdate(DEVICES_PATH, updates);
                 await pushLog(`${batchTitlePrefix} (${targets.length} جهاز) 📦`, {
                     ownerName: `تصفية مستقلة (${targets.length} جهاز)`,
                     ownerPhone: '',
@@ -1471,6 +1685,7 @@
 
             try {
                 await database.ref(`${DEVICES_PATH}/${editingDeviceKey}`).update(updates);
+                sbMirrorUpdate(`${DEVICES_PATH}/${editingDeviceKey}`, updates);
                 await pushLog('تعديل بيانات جهاز ✏️', updates, editingDeviceKey, rejectReason ? `سبب الرفض: ${rejectReason}` : receiveNotes);
                 closeEditRepairedModal();
             } catch (err) {
@@ -1484,7 +1699,9 @@
             if (!confirm(`هل أنت متأكد من حذف سجل جهاز (${dev.deviceModel}) لصاحبه (${dev.ownerName})؟`)) return;
 
             try {
-                await database.ref(`${DEVICES_PATH}/${key}`).update({ deleted: true, updatedAt: Date.now() });
+                const upd = { deleted: true, updatedAt: Date.now() };
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('حذف سجل جهاز 🗑️', dev, key);
             } catch (err) {
                 alert("❌ تعذر الحذف: " + err.message);
