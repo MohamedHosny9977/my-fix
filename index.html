@@ -179,7 +179,8 @@
         </div>
 
         <!-- أزرار تقسيم الشاشة (جاري العمل / تم الإصلاح / المرفوضة / التصفيات) -->
-        <div class="bg-white p-3 rounded-[26px] shadow-sm mb-6 border border-slate-200 flex flex-wrap items-center gap-2.5">
+        <div class="bg-white p-3 rounded-[26px] shadow-sm mb-6 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2.5">
             <button type="button" id="viewTabPending" onclick="setActiveSectionTab('pending')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-rose-600 text-white shadow-md">
                 <span>⏳ جاري العمل</span>
                 <span id="tabCountPending" class="bg-white/25 px-2.5 py-0.5 rounded-full font-mono">0</span>
@@ -198,7 +199,12 @@
             <button type="button" id="viewTabSettled" onclick="setActiveSectionTab('settled')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-sky-900">
                 <span>📦 التصفيات</span>
                 <span id="tabCountSettled" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
-            </button>
+                </button>
+            </div>
+            <div class="relative w-full xl:w-[28rem] flex items-center">
+                <input type="text" id="globalSearchInput" oninput="renderRepairedTable()" placeholder="🔎 بحث شامل في كل الأقسام (الاسم، الرقم، الجهاز، العطل، التكلفة، القطع)..." class="w-full p-3 pl-10 border-2 border-orange-300 rounded-2xl outline-none shadow-sm font-bold text-sm bg-orange-50/40 selectable focus:ring-2 focus:ring-orange-500 focus:bg-white">
+                <button type="button" onclick="clearGlobalSearch()" title="مسح البحث الشامل" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
+            </div>
         </div>
 
         <!-- المحتوى السفلي: شريط آخر 100 حركة على اليمين + القسم المحدد -->
@@ -218,7 +224,32 @@
             <div class="flex-1 min-w-0 space-y-6">
 
                 <!-- قسم 1: جاري العمل -->
-                <div id="sectionPendingPanel" class="bg-white rounded-[35px] shadow-sm border border-rose-200 overflow-hidden">
+                <div id="sectionGlobalSearchPanel" class="hidden bg-white rounded-[35px] shadow-sm border-2 border-orange-300 overflow-hidden">
+                <div class="p-5 bg-orange-50/80 border-b border-orange-200 flex flex-wrap justify-between items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <span class="font-black text-base text-orange-900">🔎 نتائج البحث الشامل (كل الأقسام)</span>
+                        <span id="globalSearchStatsBadge" class="text-xs font-black text-orange-900 bg-white px-4 py-2 rounded-2xl border border-orange-200">0 نتيجة</span>
+                    </div>
+                    <button type="button" onclick="clearGlobalSearch()" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-black transition">✖ إغلاق البحث الشامل</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
+                                <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
+                                <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
+                                <th class="p-4 text-center">تكلفة الصيانة</th>
+                                <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
+                                <th class="p-4 text-center">صافي التكلفة</th>
+                                <th class="p-4 text-center">التاريخ والوقت</th>
+                                <th class="p-4 text-center">إجراءات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="globalSearchTableBody" class="divide-y divide-orange-100"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div id="sectionPendingPanel" class="bg-white rounded-[35px] shadow-sm border border-rose-200 overflow-hidden">
                     <div class="p-5 bg-rose-50/70 border-b border-rose-100 flex flex-wrap justify-between items-center gap-3">
                         <div class="relative w-full sm:w-[26rem] flex items-center">
                             <input type="text" id="pendingSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في جاري العمل (الاسم، الرقم، الجهاز، الملاحظات)..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-rose-400">
@@ -321,7 +352,10 @@
                             <span id="rejectedCountBadge" class="bg-white/25 text-white text-xs px-3 py-0.5 rounded-full font-mono">0 جهاز</span>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <input type="text" id="rejectedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في المرفوضة..." class="p-2.5 px-3.5 rounded-xl text-slate-800 text-xs font-bold outline-none bg-white selectable">
+                            <div class="relative flex items-center">
+                            <input type="text" id="rejectedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في المرفوضة..." class="p-2.5 px-3.5 pl-9 rounded-xl text-slate-800 text-xs font-bold outline-none bg-white selectable">
+                            <button type="button" onclick="document.getElementById('rejectedSearchInput').value=''; renderRepairedTable();" title="مسح البحث" class="absolute left-1.5 text-slate-400 hover:text-red-500 text-lg font-bold w-6 h-6 flex items-center justify-center rounded-full transition">&times;</button>
+                        </div>
                             <button type="button" onclick="settleRejectedWork()" class="bg-slate-900 hover:bg-slate-800 text-amber-300 px-4 py-2.5 rounded-xl text-xs font-black transition shadow">
                                 📦 تصفية المرفوض
                             </button>
@@ -509,7 +543,17 @@
         let alertTimeout = null;
         let activeSectionTab = 'pending';
 
+        function clearGlobalSearch() {
+            const globalInput = document.getElementById('globalSearchInput');
+            if (globalInput) globalInput.value = '';
+            renderRepairedTable();
+        }
+
         function setActiveSectionTab(tabName) {
+            const globalInput = document.getElementById('globalSearchInput');
+            if (globalInput && globalInput.value) globalInput.value = '';
+            const globalPanel = document.getElementById('sectionGlobalSearchPanel');
+            if (globalPanel) globalPanel.classList.add('hidden');
             activeSectionTab = tabName;
 
             const pendingPanel = document.getElementById('sectionPendingPanel');
@@ -1546,6 +1590,7 @@
             const qFixed = (document.getElementById('fixedSearchInput')?.value || '').toLowerCase().trim();
             const qRejected = (document.getElementById('rejectedSearchInput')?.value || '').toLowerCase().trim();
             const qSettled = (document.getElementById('settledSearchInput')?.value || '').toLowerCase().trim();
+            const qGlobal = (document.getElementById('globalSearchInput')?.value || '').toLowerCase().trim();
 
             const makeMatcher = (query) => (d) => {
                 if (!query) return true;
@@ -1553,8 +1598,10 @@
                     ? d.parts.map(p => `${p.name || ''} ${p.price || ''}`).join(' ')
                     : '';
                 const st = getDeviceState(d);
-                const statusWord = st === 'rejected' ? 'تم الرفض مرفوض رفض' : (st === 'fixed' ? 'تم الإصلاح تم الاصلاح جاهز' : 'جاري العمل');
-                const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${d.date || ''} ${partsText} ${statusWord}`.toLowerCase();
+                const { totalAmount, partsTotal, netRepair } = calcDeviceTotals(d);
+                const settledWord = d.settled ? 'مُصفّى مصفى تصفية' : '';
+                const statusWord = `${st === 'rejected' ? 'مرفوض مرفوضة لم يتم' : (st === 'fixed' ? 'تم الإصلاح تم الاستلام' : 'جاري العمل')} ${settledWord}`;
+                const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${totalAmount} ${partsTotal} ${netRepair} ${d.date || ''} ${d.settledDate || ''} ${d.settledBatch || ''} ${partsText} ${statusWord}`.toLowerCase();
                 return hay.includes(query);
             };
 
@@ -1564,6 +1611,40 @@
             const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed').sort(sortByNewest);
             const allRejected = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'rejected').sort(sortByNewest);
             const allSettled = repairedDevices.filter(d => d && !d.deleted && !!d.settled).sort(sortByNewest);
+
+            const globalPanel = document.getElementById('sectionGlobalSearchPanel');
+            const globalTbody = document.getElementById('globalSearchTableBody');
+            const globalBadge = document.getElementById('globalSearchStatsBadge');
+            const pPanel = document.getElementById('sectionPendingPanel');
+            const fPanel = document.getElementById('sectionFixedPanel');
+            const rPanel = document.getElementById('sectionRejectedPanel');
+            const sPanel = document.getElementById('sectionSettledPanel');
+
+            if (qGlobal) {
+                if (globalPanel) globalPanel.classList.remove('hidden');
+                if (pPanel) pPanel.classList.add('hidden');
+                if (fPanel) fPanel.classList.add('hidden');
+                if (rPanel) rPanel.classList.add('hidden');
+                if (sPanel) sPanel.classList.add('hidden');
+                const globalMatcher = makeMatcher(qGlobal);
+                const gPending = allPending.filter(globalMatcher);
+                const gFixed = allFixed.filter(globalMatcher);
+                const gRejected = allRejected.filter(globalMatcher);
+                const gSettled = allSettled.filter(globalMatcher);
+                const globalResults = [...gPending, ...gFixed, ...gRejected, ...gSettled].sort(sortByNewest);
+                if (globalBadge) globalBadge.innerText = `${globalResults.length} نتيجة (جاري العمل: ${gPending.length} / تم الإصلاح: ${gFixed.length} / المرفوضة: ${gRejected.length} / التصفيات: ${gSettled.length})`;
+                if (globalTbody) {
+                    globalTbody.innerHTML = globalResults.length
+                        ? globalResults.map(d => buildDeviceRowHTML(d)).join('')
+                        : `<tr><td colspan="7" class="p-8 text-center text-slate-400 font-bold text-sm">لا توجد نتائج مطابقة للبحث الشامل</td></tr>`;
+                }
+            } else {
+                if (globalPanel) globalPanel.classList.add('hidden');
+                if (pPanel) pPanel.classList.toggle('hidden', activeSectionTab !== 'pending');
+                if (fPanel) fPanel.classList.toggle('hidden', activeSectionTab !== 'fixed');
+                if (rPanel) rPanel.classList.toggle('hidden', activeSectionTab !== 'rejected');
+                if (sPanel) sPanel.classList.toggle('hidden', activeSectionTab !== 'settled');
+            }
 
             const filteredPending = allPending.filter(makeMatcher(qPending));
             const filteredFixed = allFixed.filter(makeMatcher(qFixed));
