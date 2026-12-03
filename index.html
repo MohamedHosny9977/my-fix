@@ -411,6 +411,22 @@
                 </div>
 
                 <!-- قسم 4: التصفيات المستقلة (في زر لوحده) -->
+                <!-- مودال تعديل المصروف -->
+                <div id="expenseEditModal" class="fixed inset-0 z-[1300] bg-slate-900/60 hidden items-center justify-center p-4">
+                    <div class="bg-white rounded-[28px] p-6 w-full max-w-md shadow-2xl">
+                        <h3 class="text-lg font-black text-slate-800 mb-1">✏️ تعديل المصروف</h3>
+                        <p class="text-xs font-bold text-slate-400 mb-4">غيّر الاسم أو التكلفة وهيتحدث الحساب على طول</p>
+                        <label class="block text-xs font-black text-slate-500 mb-1">اسم الحاجة / المصروف</label>
+                        <input id="expenseEditName" type="text" class="w-full p-3.5 border rounded-2xl outline-none font-bold text-sm mb-3 bg-slate-50 selectable focus:ring-2 focus:ring-violet-500">
+                        <label class="block text-xs font-black text-slate-500 mb-1">التكلفة (ج.م)</label>
+                        <input id="expenseEditCost" type="number" inputmode="decimal" class="w-full p-3.5 border rounded-2xl outline-none font-bold text-sm mb-4 bg-slate-50 selectable focus:ring-2 focus:ring-violet-500">
+                        <div class="flex gap-3">
+                            <button type="button" onclick="saveExpenseEdit()" class="flex-1 bg-violet-600 hover:bg-violet-700 text-white py-3 rounded-2xl text-sm font-black transition">حفظ التعديل ✅</button>
+                            <button type="button" onclick="closeExpenseEdit()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-2xl text-sm font-black transition">إلغاء</button>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- قسم الهوالك والمصروفات -->
                 <div id="sectionExpensesPanel" class="hidden bg-white rounded-[35px] shadow-sm border border-violet-200 overflow-hidden mb-6">
                     <div class="p-5 bg-violet-50/70 border-b border-violet-100 flex flex-wrap justify-between items-center gap-3">
@@ -2479,8 +2495,11 @@ function createSyncEngine(cfg) {
                     <td class="p-4 text-center font-mono font-black text-violet-700">${(parseFloat(l.cost) || 0).toLocaleString()} ج.م</td>
                     <td class="p-4 text-center text-xs font-bold text-slate-500">${escapeHtml(l.date || '')}</td>
                     <td class="p-4 text-center">${settledBadge}</td>
-                    <td class="p-4 text-center">
-                        <button type="button" onclick="deleteExpense('${l._key}')" class="text-red-600 hover:bg-red-50 px-3 py-2 rounded-xl text-xs font-black transition">🗑️ حذف</button>
+                    <td class="p-4 text-center whitespace-nowrap">
+                        ${l.settled
+                            ? `<span class="text-slate-400 text-xs font-black" title="مقفول على تصفية خلصت">🔒 مقفول</span>`
+                            : `<button type="button" onclick="openExpenseEdit('${l._key}')" class="text-indigo-600 hover:bg-indigo-50 px-3 py-2 rounded-xl text-xs font-black transition">✏️ تعديل</button>
+                               <button type="button" onclick="deleteExpense('${l._key}')" class="text-red-600 hover:bg-red-50 px-3 py-2 rounded-xl text-xs font-black transition">🗑️ حذف</button>`}
                     </td>
                 </tr>`;
             }).join('');
@@ -2507,6 +2526,43 @@ function createSyncEngine(cfg) {
                 renderExpenses(); renderRepairedTable();
             } catch (e) {
                 alert('تعذر حفظ المصروف: ' + (e && e.message ? e.message : e));
+            }
+        }
+
+        let editingExpenseKey = null;
+        function openExpenseEdit(key) {
+            const rec = expenseList().find(x => x._key === key);
+            if (!rec) { alert('المصروف مش موجود'); return; }
+            if (rec.settled) { alert('المصروف ده اتحسب في تصفية خلصت، مش بيتعدل. سجّل مصروف جديد لو محتاج.'); return; }
+            editingExpenseKey = key;
+            document.getElementById('expenseEditName').value = rec.name || '';
+            document.getElementById('expenseEditCost').value = (rec.cost !== undefined && rec.cost !== null) ? rec.cost : '';
+            const m = document.getElementById('expenseEditModal');
+            if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+            setTimeout(() => { const i = document.getElementById('expenseEditName'); if (i) i.focus(); }, 50);
+        }
+        function closeExpenseEdit() {
+            editingExpenseKey = null;
+            const m = document.getElementById('expenseEditModal');
+            if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+        }
+        async function saveExpenseEdit() {
+            const key = editingExpenseKey;
+            if (!key) return;
+            const name = String(document.getElementById('expenseEditName').value || '').trim();
+            const cost = parseFloat(document.getElementById('expenseEditCost').value);
+            if (!name) { alert('اكتب اسم الحاجة أو المصروف'); return; }
+            if (!(cost > 0)) { alert('اكتب التكلفة بالأرقام'); return; }
+            const rec = expenseList().find(x => x._key === key);
+            if (!rec) { alert('المصروف مش موجود'); closeExpenseEdit(); return; }
+            if (rec.settled) { alert('المصروف ده اتحسب في تصفية خلصت، مش بيتعدل.'); closeExpenseEdit(); return; }
+            try {
+                await database.ref(`${LOGS_PATH}/${key}`).update({ name: name, cost: cost, updatedAt: Date.now() });
+                closeExpenseEdit();
+                renderExpenses();
+                renderRepairedTable();
+            } catch (e) {
+                alert('تعذر حفظ التعديل: ' + (e && e.message ? e.message : e));
             }
         }
 
