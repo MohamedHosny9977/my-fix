@@ -1647,6 +1647,12 @@ function createSyncEngine(cfg) {
 
             repairedDevices = [];
             repairedLogs = [];
+            // استرجاع الكاش المحلي (اللي لسه ما اتزامنش) قبل ما نستنى فايرباس
+            try {
+                (SYNC.cacheDump ? SYNC.cacheDump(DEVICES_PATH) : []).forEach(function (r) { if (r && r.data) { var c = Object.assign({}, r.data); delete c._key; c._key = r.key; repairedDevices.push(c); } });
+                (SYNC.cacheDump ? SYNC.cacheDump(LOGS_PATH) : []).forEach(function (r) { if (r && r.data) { var c = Object.assign({}, r.data); delete c._key; c._key = r.key; repairedLogs.push(c); } });
+                persistAndRender();
+            } catch (e) {}
             isInitialLogsLoad = true;
 
             devRef.on('child_added', (snap) => {
@@ -1736,11 +1742,42 @@ function createSyncEngine(cfg) {
             renderAll();
         }
 
+        /* ---- تحديث النوافذ المفتوحة لحظيًا مع تغييرات الأجهزة التانية ---- */
+        function modalOpen(id) { const el = document.getElementById(id); return !!(el && !el.classList.contains('hidden')); }
+        function userTypingIn(id) { const el = document.getElementById(id); if (!el) return false; const a = document.activeElement; return !!(a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); }
+        var __refreshing = false;
+        try {
+            document.addEventListener('input', function (e) { if (e.target && e.target.id) window.__userTyped = e.target.id; }, true);
+            document.addEventListener('blur', function (e) { if (e.target && e.target.id && window.__userTyped === e.target.id) window.__userTyped = null; }, true);
+        } catch (e) {}
+        function modalOpen(id) { const el = document.getElementById(id); return !!(el && !el.classList.contains('hidden')); }
+        function refreshOpenViews() {
+            if (__refreshing) return;
+            __refreshing = true;
+            const a = document.activeElement;
+            const keepId = (a && /^(INPUT|TEXTAREA)$/.test(a.tagName || '') && a.id && window.__userTyped === a.id) ? a.id : null;
+            const keepVal = keepId ? a.value : null;
+            let keepSel = null; try { if (keepId && a.setSelectionRange && a.selectionStart !== undefined) keepSel = a.selectionStart; } catch (e) {}
+            try {
+                if (modalOpen('repairedDetailsModal') && viewingDeviceKey ) openRepairedDetailsModal(viewingDeviceKey);
+                if (modalOpen('editRepairedModal') && editingDeviceKey ) openEditRepairedModal(editingDeviceKey);
+                if (modalOpen('expenseEditModal') && editingExpenseKey ) openExpenseEdit(editingExpenseKey);
+            } catch (e) {}
+            try {
+                if (keepId) {
+                    const el = document.getElementById(keepId);
+                    if (el && el.value !== keepVal) { el.value = keepVal; if (keepSel !== null) { try { el.setSelectionRange(keepSel, keepSel); } catch (e) {} } }
+                }
+            } catch (e) {}
+            __refreshing = false;
+        }
+
         function renderAll() {
             updateDatalists();
             renderRepairedTable();
             renderExpenses();
             renderActivityFeed();
+            refreshOpenViews();
         }
 
         function updateDatalists() {
