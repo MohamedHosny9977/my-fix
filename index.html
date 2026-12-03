@@ -610,42 +610,17 @@
         }
 
         async function loadFromSupabaseBackup() {
-            try {
-                const [devRes, logRes] = await Promise.all([
-                    sb.from('repaired_devices').select('key, data'),
-                    sb.from('repaired_logs').select('key, data')
-                ]);
-                if (devRes.error || logRes.error) {
-                    console.warn('Supabase backup read failed:', (devRes.error || logRes.error).message);
-                    return;
-                }
-                repairedDevices = (devRes.data || []).map(r => Object.assign({}, r.data, { _key: r.key }));
-                repairedLogs = (logRes.data || []).map(r => Object.assign({}, r.data, { _key: r.key }));
-                persistAndRender();
-                updateSyncStatus('orange', 'وضع الطوارئ: القراءة من النسخة الاحتياطية ⚠️');
-            } catch (e) {
-                console.warn('Supabase backup read error:', e);
-            }
+            // وضع الطوارئ بقى في محرك المزامنة (سجلات متغيرة بس، مش الجدول كله كل مرة)
+            try { return await SYNC.emergencyLoad(); } catch (e) { console.warn('emergency', e); }
         }
 
         // ===== مصادقة Supabase بنفس بيانات الدخول (تسجيل تلقائي أول مرة) =====
         let sbSignedIn = false;
 
         async function sbEnsureAuth(email, pass) {
-            try {
-                if (!email || !pass) return;
-                const r1 = await sb.auth.signInWithPassword({ email: email, password: pass });
-                if (r1.error) {
-                    const r2 = await sb.auth.signUp({ email: email, password: pass });
-                    if (r2.error) {
-                        const r3 = await sb.auth.signInWithPassword({ email: email, password: pass });
-                        if (r3.error) { console.warn('Supabase auth:', r3.error.message); return; }
-                    }
-                }
-                sbSignedIn = true;
-                sbFlushQueue();
-                sbReconcileOnce();
-            } catch (e) { console.warn('Supabase auth:', e); }
+            // المصادقة على Supabase من مسؤولية محرك المزامنة (من غير أي signUp)
+            try { SYNC.provideCreds(email, pass); } catch (e) {}
+            return true;
         }
 
         // ===== طابور إعادة محاولة: لا يضيع أي سجل لو Supabase فشل مؤقتًا =====
@@ -720,6 +695,53 @@
 
         const DEVICES_PATH = 'repaired_devices';
         const LOGS_PATH = 'repaired_logs';
+
+        /* ================= مزامنة ثنائية الاتجاه + عمل بلا اتصال ================= */
+        const SYNC = (function () { try { return createSyncEngine({
+            appKey: 'maintenance',
+            url: SUPABASE_URL,
+            anonKey: SUPABASE_ANON_KEY,
+            nodes: [{ path: DEVICES_PATH, table: 'repaired_devices' }, { path: LOGS_PATH, table: 'repaired_logs' }],
+            database: database,
+            getRef: function (p) { return database.ref(p); },
+            getCreds: function () { return { email: localStorage.getItem('repaired_email_save'), password: localStorage.getItem('repaired_pass_save') }; },
+            getRows: function (node) { return (node === DEVICES_PATH) ? repairedDevices : repairedLogs; },
+            applyBulk: function (node, rows) {
+                var arr = rows.filter(function (r) { return r && !r.deleted; });
+                if (node === DEVICES_PATH) repairedDevices = arr; else repairedLogs = arr;
+                try { persistAndRender(); } catch (e) {}
+            },
+            applyRecord: function (node, key, rec) {
+                var list = (node === DEVICES_PATH) ? repairedDevices : repairedLogs;
+                var i = list.findIndex(function (x) { return x && x._key === key; });
+                if (rec && rec.deleted) { if (i >= 0) list.splice(i, 1); }
+                else {
+                    var c = Object.assign({}, rec); delete c._key; c._key = key;
+                    if (i >= 0) list[i] = c; else list.push(c);
+                }
+                try { persistAndRender(); } catch (e) {}
+            },
+            applyDelete: function (node, key) {
+                var list = (node === DEVICES_PATH) ? repairedDevices : repairedLogs;
+                var i = list.findIndex(function (x) { return x && x._key === key; });
+                if (i >= 0) list.splice(i, 1);
+                try { persistAndRender(); } catch (e) {}
+            },
+            onStatus: function (s, msg) {
+                var color = (s === 'online') ? 'green' : (s === 'emergency' ? 'orange' : 'red');
+                var text = msg || (s === 'online' ? 'متصل ومحفوظ أونلاين ✅' : (s === 'offline' ? 'أوفلاين — شغل محلي 💾' : 'جاري المزامنة...'));
+                try { updateSyncStatus(color, text); } catch (e) {}
+            },
+            onReadError: function () { try { activateSupabaseFallback(); } catch (e) {} }
+        }); } catch (e) { console.warn('SYNC init failed', e); return { start: function(){}, flush: function(){}, reconcile: function(){}, emergencyLoad: function(){}, provideCreds: function(){}, signOut: function(){}, state: function(){ return {}; }, cacheDump: function(){ return []; }, write: function(){}, remove: function(){} }; } })();
+
+        // المحرك الجديد بقى هو المسؤول عن المزامنة (الميرور القديم والطابور اتوقفوا)
+        sbMirrorSet = function () {};
+        sbMirrorUpdate = function () {};
+        sbMirrorDelete = function () {};
+        sbFlushQueue = async function () {};
+        sbReconcileOnce = async function () { try { return await SYNC.reconcile(); } catch (e) {} };
+
         const LOCAL_DEVICES_KEY = 'RepairedDevices_Standalone_Cache';
         const LOCAL_LOGS_KEY = 'RepairedLogs_Standalone_Cache';
 
@@ -917,6 +939,558 @@
             }
         }
 
+/* ============================================================================
+   SyncEngine v1 — مزامنة ثنائية الاتجاه + عمل كامل بدون اتصال
+   - فايرباس = المصدر الأساسي، Supabase = نسخة/مرآة
+   - كل كتابة: كاش محلي (IndexedDB) → فايرباس → Supabase، مع طابور إعادة محاولة
+   - لو فايرباس وقع: البرنامج يشتغل من الكاش/Supabase، وأول ما يرجع يتعمله flush + reconcile
+   - لو Supabase وقع: الشغل يكمل على فايرباس والطابور يتبعت لما يرجع
+   - reconcile دوري + عند الدخول + عند رجوع الاتصال، في الاتجاهين، last-write-wins
+   ============================================================================ */
+function createSyncEngine(cfg) {
+    var APP = cfg.appKey || 'app';
+    var IDB_NAME = 'sync_v1_' + APP;
+    var ST_CACHE = 'cache', ST_OUT = 'outbox';
+    var RECONCILE_MS = cfg.reconcileMs || 300000;
+    var EMERGENCY_POLL_MS = cfg.emergencyPollMs || 60000;
+    var PUSH_WINDOW_MS = 7 * 24 * 3600 * 1000;   // نافذة دفع سجلات Supabase لفايرباس لو مش موجودة
+    var BATCH = 200;
+    var BACKFILL_TO_SUPABASE = (cfg.backfill !== false);
+
+    var idb = null, cache = {}, outbox = [], seq = 1;
+    var sb = null, sbReady = false, fbOnline = true, started = false;
+    var emergency = false, emergencyTimer = null, reconciling = false, flushing = false;
+    var recentWrites = {};     // key -> ts (لتفادي النسخ المزدوج من الليسنر)
+    var rawRef = null;         // مرجع فايرباس الأصلي (قبل تركيب الهوك) لتفادي أي لوب
+    function withTimeout(p, ms) {
+        return new Promise(function (res) {
+            var done = false;
+            var t = setTimeout(function () { if (!done) { done = true; res(false); } }, ms || 4000);
+            Promise.resolve(p).then(function (v) { if (!done) { done = true; clearTimeout(t); res(v === undefined ? true : v); } },
+                                    function () { if (!done) { done = true; clearTimeout(t); res(false); } });
+        });
+    }
+    var status = 'idle', lastError = null;
+    var memCreds = null;       // بيانات دخول مؤقتة في الذاكرة فقط (مش متخزنة على الجهاز)
+    var fbLoaded = {};         // node -> true لما أول تحميل من فايرباس يخلص
+    var retryTimer = null, retryDelay = 10000;
+    var emgLastTs = {};        // table -> آخر updated_at اتقرأ في وضع الطوارئ
+
+    /* ---------------- storage (IndexedDB + fallback في الذاكرة) ---------------- */
+    function openIDB() {
+        return new Promise(function (resolve) {
+            try {
+                if (!window.indexedDB) return resolve(null);
+                var r = indexedDB.open(IDB_NAME, 1);
+                r.onupgradeneeded = function () {
+                    var d = r.result;
+                    if (!d.objectStoreNames.contains(ST_CACHE)) d.createObjectStore(ST_CACHE, { keyPath: 'id' });
+                    if (!d.objectStoreNames.contains(ST_OUT)) d.createObjectStore(ST_OUT, { keyPath: 'id' });
+                };
+                r.onsuccess = function () { resolve(r.result); };
+                r.onerror = function () { resolve(null); };
+                r.onblocked = function () { resolve(null); };
+            } catch (e) { resolve(null); }
+        });
+    }
+    function st(name, mode) { try { return idb ? idb.transaction(name, mode).objectStore(name) : null; } catch (e) { return null; } }
+    function idbPut(store, val) { var s = st(store, 'readwrite'); if (s) { try { s.put(val); } catch (e) {} } }
+    function idbDel(store, id) { var s = st(store, 'readwrite'); if (s) { try { s.delete(id); } catch (e) {} } }
+    function idbAll(store) {
+        return new Promise(function (resolve) {
+            var s = st(store, 'readonly');
+            if (!s) return resolve([]);
+            try { var req = s.getAll(); req.onsuccess = function () { resolve(req.result || []); }; req.onerror = function () { resolve([]); }; }
+            catch (e) { resolve([]); }
+        });
+    }
+    function cid(node, key) { return node + '|' + key; }
+    function putCache(node, key, data) {
+        var rec = { id: cid(node, key), node: node, key: String(key), data: data, ts: Date.now(), deleted: false };
+        cache[rec.id] = rec; idbPut(ST_CACHE, rec); return rec;
+    }
+    function markDeleted(node, key) {
+        var rec = { id: cid(node, key), node: node, key: String(key), data: null, ts: Date.now(), deleted: true };
+        cache[rec.id] = rec; idbPut(ST_CACHE, rec); return rec;
+    }
+    function addOut(op) {
+        op.id = 'op_' + Date.now() + '_' + (seq++);
+        outbox.push(op); idbPut(ST_OUT, op); return op;
+    }
+    function saveOut(op) { idbPut(ST_OUT, op); }
+    function dropOut(op) { outbox = outbox.filter(function (o) { return o.id !== op.id; }); idbDel(ST_OUT, op.id); }
+
+    /* ---------------- helpers ---------------- */
+    function log() { try { console.log.apply(console, ['[sync]'].concat([].slice.call(arguments))); } catch (e) {} }
+    function warn() { try { console.warn.apply(console, ['[sync]'].concat([].slice.call(arguments))); } catch (e) {} }
+    function setStatus(s, msg) { status = s; try { if (cfg.onStatus) cfg.onStatus(s, msg || ''); } catch (e) {} }
+    function numKey(k) { var n = Number(k); return isFinite(n) ? n : 0; }
+    function bestTs(rec, key) {
+        if (!rec || typeof rec !== 'object') return numKey(key);
+        var t = 0;
+        ['lastUpdated', 'timestamp', 'updated_at', 'updatedAt', 'syncedAt'].forEach(function (f) {
+            var v = rec[f];
+            if (typeof v === 'number' && v > t) t = v;
+            else if (typeof v === 'string' && /^\d{10,}$/.test(v)) t = Math.max(t, Number(v));
+        });
+        return t || numKey(key);
+    }
+    function nodeForPath(p) {
+        for (var i = 0; i < cfg.nodes.length; i++) {
+            var n = cfg.nodes[i].path;
+            if (p === n) return { node: n, key: null, table: cfg.nodes[i].table };
+            if (p.indexOf(n + '/') === 0) return { node: n, key: p.slice(n.length + 1), table: cfg.nodes[i].table };
+        }
+        return null;
+    }
+    function sameAsCached(node, key, v) {
+        var c = cache[cid(node, key)];
+        if (!c || c.deleted) return false;
+        try { return JSON.stringify(c.data) === JSON.stringify(v); } catch (e) { return false; }
+    }
+    function tableFor(node) { for (var i = 0; i < cfg.nodes.length; i++) if (cfg.nodes[i].path === node) return cfg.nodes[i].table; return null; }
+
+    /* ---------------- Supabase ---------------- */
+    function sbInit() {
+        try {
+            if (!window.supabase) { warn('supabase sdk missing'); return; }
+            sb = supabase.createClient(cfg.url, cfg.anonKey);
+        } catch (e) { warn('supabase init', e); }
+    }
+    function creds() { try { return cfg.getCreds ? cfg.getCreds() : null; } catch (e) { return null; } }
+    function provideCreds(email, password) { if (!email || !password) return; memCreds = { email: email, password: password }; sbReady = false; }
+    async function sbAuth() {
+        if (!sb) return false;
+        if (sbReady) return true;
+        // 1) جلسة Supabase محفوظة (supabase-js بيحفظها بنفسه) — من غير أي باسورد
+        try {
+            var gs = await sb.auth.getSession();
+            var sess = gs && gs.data && gs.data.session;
+            if (sess && sess.access_token) { sbReady = true; return true; }
+        } catch (e) {}
+        // 2) بيانات الدخول اللي اتقدمت في الذاكرة وقت تسجيل الدخول
+        var c = memCreds || creds();
+        if (!c || !c.email || !c.password) return false;
+        try {
+            var r = await sb.auth.signInWithPassword({ email: c.email, password: c.password });
+            if (r.error) { warn('sb auth', r.error.message); return false; }
+            sbReady = true; return true;
+        } catch (e) { warn('sb auth', e); return false; }
+    }
+    async function sbUpsert(table, key, data) {
+        if (!sb) return false;
+        if (!sbReady) { if (!(await sbAuth())) return false; }
+        try {
+            var res = await withTimeout(sb.from(table).upsert({ key: String(key), data: data, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 6000);
+            if (res === false) { warn('sb upsert timeout'); return false; }
+            if (res.error) { warn('sb upsert', res.error.message); return false; }
+            return true;
+        } catch (e) { warn('sb upsert', e); return false; }
+    }
+    async function sbUpsertMany(table, rows) {
+        if (!sb || !rows.length) return true;
+        if (!sbReady) { if (!(await sbAuth())) return false; }
+        try {
+            var payload = rows.map(function (r) { return { key: String(r.key), data: r.data, updated_at: new Date().toISOString() }; });
+            var res = await withTimeout(sb.from(table).upsert(payload, { onConflict: 'key' }), 15000);
+            if (res === false) { warn('sb bulk timeout'); return false; }
+            if (res.error) { warn('sb bulk upsert', res.error.message); return false; }
+            return true;
+        } catch (e) { warn('sb bulk upsert', e); return false; }
+    }
+    async function sbDelete(table, key) {
+        if (!sb) return false;
+        if (!sbReady) { if (!(await sbAuth())) return false; }
+        try {
+            var res = await withTimeout(sb.from(table).delete().eq('key', String(key)), 6000);
+            if (res === false) { warn('sb delete timeout'); return false; }
+            if (res.error) { warn('sb delete', res.error.message); return false; }
+            return true;
+        } catch (e) { warn('sb delete', e); return false; }
+    }
+    async function sbSelect(table) {
+        if (!sb) return null;
+        if (!sbReady) { if (!(await sbAuth())) return null; }
+        try {
+            var res = await withTimeout(sb.from(table).select('key,updated_at,data'), 10000);
+            if (res === false) { warn('sb select timeout'); return null; }
+            if (res.error) { warn('sb select', res.error.message); return null; }
+            return res.data || [];
+        } catch (e) { warn('sb select', e); return null; }
+    }
+
+    async function sbSelectKey(table, key) {
+        if (!sb) return null;
+        if (!sbReady) { if (!(await sbAuth())) return null; }
+        try {
+            var res = await withTimeout(sb.from(table).select('key,updated_at,data').eq('key', String(key)), 6000);
+            if (res === false || res.error) return null;
+            var rows = res.data || [];
+            return rows.length ? rows[0] : null;
+        } catch (e) { return null; }
+    }
+
+    /* ---------------- Firebase ---------------- */
+    function fbRef(path) { return rawRef ? rawRef(path) : cfg.getRef(path); }
+    function fbSet(node, key, data) {
+        return new Promise(function (resolve) {
+            try {
+                var r = fbRef(node + '/' + key);
+                var p = r.set(data);
+                if (p && typeof p.then === 'function') { withTimeout(p, 4000).then(resolve); }
+                else resolve(true);
+            } catch (e) { resolve(false); }
+        });
+    }
+    function fbRemove(node, key) {
+        return new Promise(function (resolve) {
+            try {
+                var r = fbRef(node + '/' + key);
+                var p = r.remove();
+                if (p && typeof p.then === 'function') { withTimeout(p, 4000).then(resolve); }
+                else resolve(true);
+            } catch (e) { resolve(false); }
+        });
+    }
+
+    /* ---------------- write path ---------------- */
+    function localRows(node) { try { return cfg.getRows(node) || []; } catch (e) { return []; } }
+    function findLocal(node, key) {
+        var rows = localRows(node);
+        for (var i = 0; i < rows.length; i++) { var r = rows[i]; if (r && (r._key === key || r._fbKey === key)) return r; }
+        var c = cache[cid(node, key)];
+        return c && !c.deleted ? c.data : null;
+    }
+
+    function onSet(node, path, key, value) {
+        var table = tableFor(node);
+        if (key === null) {
+            if (!value || typeof value !== 'object') return;
+            Object.keys(value).forEach(function (k) { onSet(node, path, k, value[k]); });
+            return;
+        }
+        if (value === null) { return onRemove(node, path, key); }
+        recentWrites[cid(node, key)] = Date.now();
+        putCache(node, key, value);
+        if (cfg.applyRecord) { try { cfg.applyRecord(node, key, value); } catch (e) {} }
+        var op = addOut({ node: node, key: String(key), table: table, op: 'set', data: value, ts: Date.now(), fb: false, sb: false });
+        pushOp(op);
+    }
+    function onUpdate(node, path, key, values) {
+        if (!values || typeof values !== 'object') return;
+        if (key !== null) {
+            var merged = Object.assign({}, findLocal(node, key) || {}, values);
+            return onSet(node, path, key, merged);
+        }
+        var byKey = {};
+        Object.keys(values).forEach(function (k) {
+            var seg = String(k).split('/');
+            var kk = seg[0]; if (!kk) return;
+            if (seg.length === 1) { byKey[kk] = { $replace: values[k] }; return; }
+            if (byKey[kk] && byKey[kk].$replace) return;
+            if (!byKey[kk]) byKey[kk] = {};
+            var o = byKey[kk];
+            for (var i = 1; i < seg.length - 1; i++) { if (!o[seg[i]] || typeof o[seg[i]] !== 'object') o[seg[i]] = {}; o = o[seg[i]]; }
+            o[seg[seg.length - 1]] = values[k];
+        });
+        Object.keys(byKey).forEach(function (kk) {
+            var v = byKey[kk];
+            if (v.$replace) return onSet(node, path, kk, v.$replace);
+            var merged = Object.assign({}, findLocal(node, kk) || {}, v);
+            onSet(node, path, kk, merged);
+        });
+    }
+    function onRemove(node, path, key) {
+        if (key === null) return;
+        recentWrites[cid(node, key)] = Date.now();
+        markDeleted(node, key);
+        if (cfg.applyDelete) { try { cfg.applyDelete(node, key); } catch (e) {} }
+        var op = addOut({ node: node, key: String(key), table: tableFor(node), op: 'del', data: null, ts: Date.now(), fb: false, sb: false });
+        pushOp(op);
+    }
+
+    function scheduleRetry() {
+        if (retryTimer) return;
+        retryTimer = setTimeout(function () { retryTimer = null; retryDelay = Math.min(retryDelay * 2, 120000); flush(); }, retryDelay);
+    }
+    async function pushOp(op) {
+        // لو العملية قديمة (اتأجلت بسبب انقطاع) نتأكد إن مفيش نسخة أحدث في السيرفر
+        if (op.op === 'set' && (Date.now() - op.ts) > 5000) {
+            var remote = await sbSelectKey(op.table, op.key);
+            if (remote) {
+                var rTs = Date.parse(remote.updated_at || 0) || 0;
+                if (rTs > op.ts + 1000) {
+                    var keep = Object.assign({}, remote.data || {});
+                    putCache(op.node, op.key, keep);
+                    if (cfg.applyRecord) { try { cfg.applyRecord(op.node, op.key, keep); } catch (e) {} }
+                    await fbSet(op.node, op.key, keep);
+                    dropOut(op);
+                    log('conflict: remote newer, adopted', op.key);
+                    return;
+                }
+            }
+        }
+        // فايرباس و Supabase بالتوازي (عشان لو واحد واقف ما يعطّلش التاني)
+        var tasks = [];
+        if (!op.fb) {
+            tasks.push((op.op === 'del' ? fbRemove(op.node, op.key) : fbSet(op.node, op.key, op.data)).then(function (okFb) {
+                if (okFb) { op.fb = true; saveOut(op); }
+            }));
+        }
+        if (!op.sb) {
+            tasks.push((op.op === 'del' ? sbDelete(op.table, op.key) : sbUpsert(op.table, op.key, op.data)).then(function (okSb) {
+                if (okSb) { op.sb = true; saveOut(op); }
+            }));
+        }
+        if (tasks.length) { try { await Promise.all(tasks); } catch (e) { warn('pushOp', e); } }
+        if (op.fb && op.sb) { dropOut(op); retryDelay = 10000; }
+        else { setStatus('pending', 'فيه تعديلات مستنية المزامنة'); scheduleRetry(); }
+    }
+
+    /* ---------------- flush ---------------- */
+    async function flush() {
+        if (flushing) return;
+        flushing = true;
+        try {
+            var ops = outbox.slice();
+            for (var i = 0; i < ops.length; i++) await pushOp(ops[i]);
+            if (!outbox.length) { setStatus(fbOnline ? 'online' : 'offline', fbOnline ? '' : 'أوفلاين — شغل محلي'); retryDelay = 10000; }
+        } catch (e) { warn('flush', e); } finally {
+            flushing = false;
+            if (outbox.length) scheduleRetry();
+        }
+    }
+
+    /* ---------------- reconcile (two-way, last-write-wins) ---------------- */
+    async function reconcile() {
+        if (reconciling) return;
+        // ممنوع المطابقة قبل ما البيانات تتحمل، وممنوع وهي أوفلاين
+        if (!fbOnline) { log('reconcile: skipped (firebase offline)'); return; }
+        var anyLoaded = false;
+        for (var z = 0; z < cfg.nodes.length; z++) { if (fbLoaded[cfg.nodes[z].path]) { anyLoaded = true; break; } }
+        if (!anyLoaded) { log('reconcile: skipped (data not loaded yet)'); return; }
+        reconciling = true;
+        try {
+            await flush();
+            for (var n = 0; n < cfg.nodes.length; n++) {
+                var node = cfg.nodes[n].path, table = cfg.nodes[n].table;
+                var sbRows = await sbSelect(table);
+                if (!sbRows) continue;
+                var sbMap = {}; sbRows.forEach(function (r) { sbMap[String(r.key)] = r; });
+                var rows = localRows(node);
+                var fbMap = {};
+                rows.forEach(function (r) { var k = r && (r._key || r._fbKey); if (k) fbMap[String(k)] = r; });
+
+                var toSb = [], toFb = [], now = Date.now();
+                // أ) موجود في فايرباس ومش في Supabase → يترفع
+                Object.keys(fbMap).forEach(function (k) {
+                    var rec = fbMap[k];
+                    var clean = Object.assign({}, rec); delete clean._key; delete clean._fbKey;
+                    if (!sbMap[k]) {
+                        var cached = cache[cid(node, k)];
+                        if (BACKFILL_TO_SUPABASE || (cached && now - cached.ts < PUSH_WINDOW_MS)) toSb.push({ key: k, data: clean });
+                    } else {
+                        var sbTs = Date.parse(sbMap[k].updated_at || 0) || 0;
+                        var fbTs = bestTs(rec, k);
+                        if (sbTs > fbTs + 2000) toFb.push({ key: k, data: sbMap[k].data });
+                        else if (fbTs > sbTs + 2000) toSb.push({ key: k, data: clean });
+                    }
+                });
+                // ب) موجود في Supabase ومش في فايرباس → ندفعه لو حديث أو عنده عملية معلقة
+                Object.keys(sbMap).forEach(function (k) {
+                    if (fbMap[k]) return;
+                    var deleted = cache[cid(node, k)];
+                    var sbTs = Date.parse(sbMap[k].updated_at || 0) || 0;
+                    if (deleted && deleted.deleted) {
+                        if (sbTs <= deleted.ts) { toSb.push({ key: k, data: null }); return; }  // اتشال فعلًا
+                    }
+                    var pending = outbox.some(function (o) { return o.node === node && o.key === k; });
+                    if (pending || (now - sbTs) < PUSH_WINDOW_MS) toFb.push({ key: k, data: sbMap[k].data });
+                });
+
+                // تنفيذ
+                for (var i = 0; i < toSb.length; i += BATCH) {
+                    var chunk = toSb.slice(i, i + BATCH).filter(function (r) { return r.data; });
+                    if (chunk.length) await sbUpsertMany(table, chunk);
+                }
+                var dels = toSb.filter(function (r) { return !r.data; });
+                for (var d = 0; d < dels.length; d++) await sbDelete(table, dels[d].key);
+
+                for (var f = 0; f < toFb.length; f++) {
+                    var item = toFb[f];
+                    if (!item.data) continue;
+                    var cleanRec = Object.assign({}, item.data);
+                    putCache(node, item.key, cleanRec);
+                    if (cfg.applyRecord) { try { cfg.applyRecord(node, item.key, cleanRec); } catch (e) {} }
+                    await fbSet(node, item.key, cleanRec);
+                }
+                if (toSb.length || toFb.length) log('reconcile', node, 'toSb', toSb.length, 'toFb', toFb.length);
+            }
+            setStatus(fbOnline ? 'online' : 'offline', '');
+        } catch (e) { warn('reconcile', e); } finally { reconciling = false; }
+    }
+
+    /* ---------------- emergency (Firebase down → read from Supabase) ---------------- */
+    async function sbSelectSince(table, sinceIso) {
+        if (!sb) return null;
+        if (!sbReady) { if (!(await sbAuth())) return null; }
+        try {
+            var q = sb.from(table).select('key,updated_at,data');
+            if (sinceIso && q.gt) q = q.gt('updated_at', sinceIso);
+            var res = await withTimeout(q, 10000);
+            if (res === false || !res || res.error) return null;
+            return res.data || [];
+        } catch (e) { return null; }
+    }
+    // وضع الطوارئ: قراءة من Supabase — أول مرة الجدول، وبعد كده السجلات اللي اتغيرت بس
+    async function emergencyLoad() {
+        try {
+            for (var n = 0; n < cfg.nodes.length; n++) {
+                var node = cfg.nodes[n].path, table = cfg.nodes[n].table;
+                var since = emgLastTs[table];
+                var rows = await (since ? sbSelectSince(table, since) : sbSelect(table));
+                if (!rows) continue;
+                if (!rows.length) { continue; }
+                var maxTs = since || '';
+                rows.forEach(function (r) {
+                    var rec = Object.assign({}, r.data || {}, { _key: String(r.key) });
+                    putCache(node, rec._key, Object.assign({}, rec));
+                    if (cfg.applyRecord) { try { cfg.applyRecord(node, rec._key, rec); } catch (e) {} }
+                    if (r.updated_at && r.updated_at > maxTs) maxTs = r.updated_at;
+                });
+                emgLastTs[table] = maxTs;
+            }
+            setStatus('emergency', 'وضع الطوارئ: قراءة من النسخة الاحتياطية');
+        } catch (e) { warn('emergency', e); }
+    }
+    function startEmergency() {
+        if (emergency) return;
+        emergency = true;
+        emergencyLoad();
+        if (!emergencyTimer) emergencyTimer = setInterval(function () { if (!fbOnline) emergencyLoad(); }, EMERGENCY_POLL_MS);
+    }
+    function stopEmergency() {
+        if (!emergency) return;
+        emergency = false;
+        if (emergencyTimer) { clearInterval(emergencyTimer); emergencyTimer = null; }
+    }
+
+    /* ---------------- firebase listeners ---------------- */
+    function attachListeners() {
+        cfg.nodes.forEach(function (nd) {
+            try {
+                var r = fbRef(nd.path);
+                r.on('child_added', function (snap) {
+                    var v = snap.val(); if (!v) return;
+                    var key = String(snap.key);
+                    putCache(nd.path, key, v);
+                    if (cfg.applyRecord) { try { cfg.applyRecord(nd.path, key, v); } catch (e) {} }
+                    var recent = recentWrites[cid(nd.path, key)];
+                    if ((!recent || Date.now() - recent > 3000) && !sameAsCached(nd.path, key, v)) sbUpsert(nd.table, key, v);
+                }, function (err) { warn('read denied', err && err.code); if (cfg.onReadError) { try { cfg.onReadError(err); } catch (e) {} } startEmergency(); });
+                r.on('child_changed', function (snap) {
+                    var v = snap.val(); if (!v) return;
+                    var key = String(snap.key);
+                    putCache(nd.path, key, v);
+                    if (cfg.applyRecord) { try { cfg.applyRecord(nd.path, key, v); } catch (e) {} }
+                    var recent = recentWrites[cid(nd.path, key)];
+                    if ((!recent || Date.now() - recent > 3000) && !sameAsCached(nd.path, key, v)) sbUpsert(nd.table, key, v);
+                });
+                r.on('value', function () { fbLoaded[nd.path] = true; }, function () {});
+                r.on('child_removed', function (snap) {
+                    var key = String(snap.key);
+                    markDeleted(nd.path, key);
+                    if (cfg.applyDelete) { try { cfg.applyDelete(nd.path, key); } catch (e) {} }
+                    sbDelete(nd.table, key);
+                });
+            } catch (e) { warn('attach', e); }
+        });
+        try {
+            fbRef('.info/connected').on('value', function (snap) {
+                var on = snap.val() === true;
+                var was = fbOnline;
+                fbOnline = on;
+                if (!on) { setStatus('offline', 'أوفلاين — شغل محلي'); setTimeout(function () { if (!fbOnline) startEmergency(); }, 6000); }
+                else {
+                    stopEmergency();
+                    setStatus('online', '');
+                    flush().then(function () { return reconcile(); });
+                }
+            });
+        } catch (e) { warn('conn', e); }
+    }
+
+    /* ---------------- hydrate from cache ---------------- */
+    async function hydrate() {
+        var recs = await idbAll(ST_CACHE);
+        var byNode = {};
+        recs.forEach(function (r) { if (!r.deleted) { cache[r.id] = r; (byNode[r.node] = byNode[r.node] || []).push(r); } else { cache[r.id] = r; } });
+        Object.keys(byNode).forEach(function (node) {
+            var rows = byNode[node].map(function (r) { return Object.assign({}, r.data || {}, { _key: r.key }); });
+            if (cfg.applyBulk && rows.length) { try { cfg.applyBulk(node, rows); } catch (e) {} }
+        });
+    }
+
+    /* ---------------- hook writes ---------------- */
+    function hookDatabase(database) {
+        var orig = database.ref.bind(database);
+        database.ref = function (path) {
+            var r = orig(path);
+            try {
+                var p = (path === undefined || path === null) ? '' : String(path);
+                var hit = nodeForPath(p);
+                if (hit) {
+                    var oSet = r.set.bind(r), oUpd = r.update.bind(r), oRem = r.remove.bind(r);
+                    r.set = function (v) { var res = oSet(v); try { onSet(hit.node, p, hit.key, v); } catch (e) { warn('hook set', e); } return res; };
+                    r.update = function (v) { var res = oUpd(v); try { onUpdate(hit.node, p, hit.key, v); } catch (e) { warn('hook update', e); } return res; };
+                    r.remove = function () { var res = oRem(); try { onRemove(hit.node, p, hit.key); } catch (e) { warn('hook remove', e); } return res; };
+                }
+            } catch (e) { warn('hook', e); }
+            return r;
+        };
+    }
+
+    /* ---------------- public ---------------- */
+    return {
+        start: async function () {
+            if (started) return; started = true;
+            idb = await openIDB();
+            var ops = await idbAll(ST_OUT);
+            outbox = ops || [];
+            await hydrate();
+            sbInit();
+            await sbAuth();
+            rawRef = cfg.database.ref.bind(cfg.database);
+            hookDatabase(cfg.database);
+            attachListeners();
+            await flush();
+            reconcile();
+            setInterval(function () { flush(); }, 60000);
+            setInterval(function () { reconcile(); }, RECONCILE_MS);
+            setStatus('online', '');
+        },
+        flush: flush,
+        provideCreds: provideCreds,
+        signOut: async function () {
+            try { if (sb) await sb.auth.signOut(); } catch (e) {}
+            sbReady = false; memCreds = null;
+            if (emergencyTimer) { clearInterval(emergencyTimer); emergencyTimer = null; }
+            emergency = false;
+        },
+        reconcile: reconcile,
+        emergencyLoad: emergencyLoad,
+        write: function (node, key, data) { onSet(node, node + '/' + key, String(key), data); },
+        remove: function (node, key) { onRemove(node, node + '/' + key, String(key)); },
+        state: function () {
+            return { status: status, fbOnline: fbOnline, emergency: emergency, sbReady: sbReady,
+                     outbox: outbox.map(function (o) { return { node: o.node, key: o.key, op: o.op, fb: o.fb, sb: o.sb }; }),
+                     cacheSize: Object.keys(cache).length, idb: !!idb, lastError: lastError };
+        },
+        cacheDump: function (node) { return Object.keys(cache).filter(function (k) { return cache[k].node === node && !cache[k].deleted; }).map(function (k) { return cache[k]; }); }
+    };
+}
+
+
         async function loginWithFirebase() {
             const email = document.getElementById('emailInput').value.trim();
             const pass = document.getElementById('passInput').value;
@@ -959,6 +1533,7 @@
         function logoutUser() {
             localStorage.removeItem('repaired_email_save');
             localStorage.removeItem('repaired_pass_save');
+            try { SYNC.signOut(); } catch (e) {}
             auth.signOut().then(() => location.reload());
         }
 
@@ -986,6 +1561,8 @@
             renderAll();
             updateSyncStatus('orange', 'جاري المزامنة...');
             setTimeout(() => { sbFlushQueue(); sbReconcileOnce(); }, 20000);
+
+            setTimeout(function () { try { SYNC.start(); } catch (e) { console.warn('SYNC start', e); } }, 0);
 
             const devRef = database.ref(DEVICES_PATH);
             const logRef = database.ref(LOGS_PATH);
