@@ -201,6 +201,11 @@
                 <span>📦 التصفيات</span>
                 <span id="tabCountSettled" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
                 </button>
+
+            <button type="button" id="viewTabExpenses" onclick="setActiveSectionTab('expenses')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-violet-50 hover:text-violet-900">
+                <span>🧾 الهوالك والمصروفات</span>
+                <span id="tabCountExpenses" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
             </div>
             <div class="relative w-full xl:w-[28rem] flex items-center">
                 <input type="text" id="globalSearchInput" oninput="renderRepairedTable()" placeholder="🔎 بحث شامل في كل الأقسام (الاسم، الرقم، الجهاز، العطل، التكلفة، القطع)..." class="w-full p-3 pl-10 border-2 border-orange-300 rounded-2xl outline-none shadow-sm font-bold text-sm bg-orange-50/40 selectable focus:ring-2 focus:ring-orange-500 focus:bg-white">
@@ -332,6 +337,12 @@
                                     </div>
                                 </div>
                                 <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">هوالك ومصروفات</p>
+                                    <div id="fixedFooterExpensesTotal" class="text-2xl sm:text-3xl font-black font-mono text-violet-600 leading-none">
+                                        0 <span class="text-sm font-bold">ج.م</span>
+                                    </div>
+                                </div>
+                                <div>
                                     <p class="text-xs text-slate-500 font-black mb-1">صافي الإجمالي بعد الخصم</p>
                                     <div id="fixedFooterNetTotal" class="text-3xl sm:text-4xl font-black font-mono text-amber-700 leading-none">
                                         0 <span class="text-base font-bold">ج.م</span>
@@ -400,6 +411,47 @@
                 </div>
 
                 <!-- قسم 4: التصفيات المستقلة (في زر لوحده) -->
+                <!-- قسم الهوالك والمصروفات -->
+                <div id="sectionExpensesPanel" class="hidden bg-white rounded-[35px] shadow-sm border border-violet-200 overflow-hidden mb-6">
+                    <div class="p-5 bg-violet-50/70 border-b border-violet-100 flex flex-wrap justify-between items-center gap-3">
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <input id="expenseNameInput" type="text" placeholder="اسم الحاجة أو المصروف..." class="w-full sm:w-[20rem] p-3.5 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-violet-500">
+                            <input id="expenseCostInput" type="number" inputmode="decimal" placeholder="التكلفة" class="w-32 p-3.5 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-violet-500">
+                            <button type="button" onclick="addExpense()" class="bg-violet-600 hover:bg-violet-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-violet-800 active:border-b-0 active:translate-y-1">➕ إضافة</button>
+                        </div>
+                        <div id="expensesStatsBadge" class="text-xs font-black text-violet-900 bg-white px-4 py-2.5 rounded-2xl border border-violet-200">المصروفات: 0</div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-right border-collapse">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
+                                    <th class="p-4 text-right">اسم الحاجة / المصروف</th>
+                                    <th class="p-4 text-center">التكلفة</th>
+                                    <th class="p-4 text-center">التاريخ</th>
+                                    <th class="p-4 text-center">الحالة</th>
+                                    <th class="p-4 text-center">إجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="expensesTableBody" class="divide-y divide-violet-100"></tbody>
+                        </table>
+                    </div>
+                    <div class="p-5 bg-white border-t-2 border-violet-100">
+                        <div class="ledger-style-summary p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+                            <div class="flex flex-wrap items-center gap-6 sm:gap-10">
+                                <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">إجمالي المصروفات (الكل)</p>
+                                    <div id="expensesGrandTotal" class="text-2xl font-black font-mono text-slate-700 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">المحتسب في التصفية الحالية</p>
+                                    <div id="expensesActiveTotal" class="text-2xl font-black font-mono text-violet-700 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
+                                </div>
+                            </div>
+                            <div class="text-xs font-black text-slate-500 text-center">بيتخصم من صافي «تم الإصلاح» لحد التصفية</div>
+                        </div>
+                    </div>
+                </div>
+
                 <div id="sectionSettledPanel" class="hidden space-y-6">
                     <div class="bg-white p-5 rounded-[30px] shadow-sm border border-sky-200 flex flex-wrap justify-between items-center gap-3">
                         <div class="relative w-full sm:w-[26rem] flex items-center">
@@ -770,16 +822,19 @@
             const fixedPanel = document.getElementById('sectionFixedPanel');
             const rejectedPanel = document.getElementById('sectionRejectedPanel');
             const settledPanel = document.getElementById('sectionSettledPanel');
+            const expensesPanel = document.getElementById('sectionExpensesPanel');
 
             if (pendingPanel) pendingPanel.classList.toggle('hidden', tabName !== 'pending');
             if (fixedPanel) fixedPanel.classList.toggle('hidden', tabName !== 'fixed');
             if (rejectedPanel) rejectedPanel.classList.toggle('hidden', tabName !== 'rejected');
             if (settledPanel) settledPanel.classList.toggle('hidden', tabName !== 'settled');
+            if (expensesPanel) expensesPanel.classList.toggle('hidden', tabName !== 'expenses');
 
             const btnPending = document.getElementById('viewTabPending');
             const btnFixed = document.getElementById('viewTabFixed');
             const btnRejected = document.getElementById('viewTabRejected');
             const btnSettled = document.getElementById('viewTabSettled');
+            const btnExpenses = document.getElementById('viewTabExpenses');
 
             if (btnPending) {
                 btnPending.className = tabName === 'pending'
@@ -802,7 +857,14 @@
                     : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-sky-900";
             }
 
+            if (btnExpenses) {
+                btnExpenses.className = tabName === 'expenses'
+                    ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-violet-600 text-white shadow-md"
+                    : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-violet-50 hover:text-violet-900";
+            }
+
             renderRepairedTable();
+            renderExpenses();
         }
 
         function fixPhone(ph) {
@@ -1611,7 +1673,7 @@ function createSyncEngine(cfg) {
                 log._key = snap.key;
                 if (!repairedLogs.some(l => l._key === snap.key)) {
                     repairedLogs.push(log);
-                    if (!isInitialLogsLoad) {
+                    if (!isInitialLogsLoad && log.type !== 'expense') {
                         const netVal = log.netRepair !== undefined ? log.netRepair : log.repairCost;
                         const extraInfo = log.extraNote ? ` (${log.extraNote})` : '';
                         const msg = `${log.ownerName || ''} - ${log.deviceModel || ''}${extraInfo} | إجمالي الشغل: ${(parseFloat(log.totalAmount) || 0).toLocaleString()} ج | صافي: ${(parseFloat(netVal) || 0).toLocaleString()} ج`;
@@ -1661,6 +1723,7 @@ function createSyncEngine(cfg) {
         function renderAll() {
             updateDatalists();
             renderRepairedTable();
+            renderExpenses();
             renderActivityFeed();
         }
 
@@ -1946,8 +2009,10 @@ function createSyncEngine(cfg) {
                     totalAmount: workSum
                 }, '');
                 setActiveSectionTab('settled');
+                return settledBatchId;
             } catch (err) {
                 alert("❌ تعذر إتمام التصفية: " + err.message);
+                return null;
             }
         }
 
@@ -1957,7 +2022,8 @@ function createSyncEngine(cfg) {
                 alert("لا توجد أجهزة بحالة «تم الإصلاح» لتصفيتها حالياً.");
                 return;
             }
-            await createSettledBatchFromList(fixedTargets, 'تصفية المُصلَّح');
+            const batchId = await createSettledBatchFromList(fixedTargets, 'تصفية المُصلَّح');
+            if (batchId) await settleActiveExpenses(batchId);
         }
 
         async function settleRejectedWork() {
@@ -2373,6 +2439,109 @@ function createSyncEngine(cfg) {
             `;
         }
 
+        /* ================= الهوالك والمصروفات ================= */
+        function expenseList() {
+            return repairedLogs.filter(l => l && l.type === 'expense' && !l.deleted);
+        }
+        function activeExpenses() {
+            return expenseList().filter(l => !l.settled);
+        }
+        function activeExpensesTotal() {
+            return activeExpenses().reduce((sum, l) => sum + (parseFloat(l.cost) || 0), 0);
+        }
+        function renderExpenses() {
+            const tbody = document.getElementById('expensesTableBody');
+            if (!tbody) return;
+            const all = expenseList().slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            const active = all.filter(l => !l.settled);
+            const grand = all.reduce((s, l) => s + (parseFloat(l.cost) || 0), 0);
+            const activeTotal = active.reduce((s, l) => s + (parseFloat(l.cost) || 0), 0);
+
+            const badge = document.getElementById('expensesStatsBadge');
+            if (badge) badge.innerText = `المصروفات: ${all.length} | محتسب دلوقتي: ${activeTotal.toLocaleString()} ج`;
+            const gEl = document.getElementById('expensesGrandTotal');
+            if (gEl) gEl.innerHTML = `${grand.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
+            const aEl = document.getElementById('expensesActiveTotal');
+            if (aEl) aEl.innerHTML = `${activeTotal.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
+            const tc = document.getElementById('tabCountExpenses');
+            if (tc) tc.innerText = all.length;
+
+            if (all.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="p-10 text-center text-slate-400 font-bold">مفيش مصروفات مسجلة لسه</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = all.map(l => {
+                const settledBadge = l.settled
+                    ? `<span class="status-pill pill-settled">📦 اتحسبت في تصفية</span>`
+                    : `<span class="status-pill pill-pending">⏳ محتسبة دلوقتي</span>`;
+                return `<tr class="hover:bg-violet-50/40 transition">
+                    <td class="p-4 font-black text-slate-800 text-sm">${escapeHtml(l.name)}</td>
+                    <td class="p-4 text-center font-mono font-black text-violet-700">${(parseFloat(l.cost) || 0).toLocaleString()} ج.م</td>
+                    <td class="p-4 text-center text-xs font-bold text-slate-500">${escapeHtml(l.date || '')}</td>
+                    <td class="p-4 text-center">${settledBadge}</td>
+                    <td class="p-4 text-center">
+                        <button type="button" onclick="deleteExpense('${l._key}')" class="text-red-600 hover:bg-red-50 px-3 py-2 rounded-xl text-xs font-black transition">🗑️ حذف</button>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        async function addExpense() {
+            const nameEl = document.getElementById('expenseNameInput');
+            const costEl = document.getElementById('expenseCostInput');
+            if (!nameEl || !costEl) return;
+            const name = String(nameEl.value || '').trim();
+            const cost = parseFloat(costEl.value);
+            if (!name) { alert('اكتب اسم الحاجة أو المصروف'); return; }
+            if (!(cost > 0)) { alert('اكتب التكلفة بالأرقام'); return; }
+            const key = 'exp_' + Date.now() + '_' + Math.floor(Math.random() * 900 + 100);
+            const rec = {
+                type: 'expense', name: name, cost: cost,
+                date: new Date().toLocaleString('ar-EG'), timestamp: Date.now(),
+                archived: false, settled: false, settledBatch: null, settledTimestamp: null,
+                updatedAt: Date.now()
+            };
+            try {
+                await database.ref(`${LOGS_PATH}/${key}`).set(rec);
+                nameEl.value = ''; costEl.value = '';
+                renderExpenses(); renderRepairedTable();
+            } catch (e) {
+                alert('تعذر حفظ المصروف: ' + (e && e.message ? e.message : e));
+            }
+        }
+
+        async function deleteExpense(key) {
+            if (!key) return;
+            if (!confirm('حذف المصروف ده نهائيًا؟')) return;
+            try {
+                await database.ref(`${LOGS_PATH}/${key}`).update({ deleted: true, archived: true, updatedAt: Date.now() });
+                renderExpenses(); renderRepairedTable();
+            } catch (e) {
+                alert('تعذر الحذف: ' + (e && e.message ? e.message : e));
+            }
+        }
+
+        // عند تصفية المُصلَّح: المصروفات الحالية تتقفل على نفس دفعة التصفية ومش بتتحسب تاني
+        async function settleActiveExpenses(batchId) {
+            const act = activeExpenses();
+            if (!act.length) return;
+            const ts = Date.now();
+            const str = new Date(ts).toLocaleString('ar-EG');
+            const updates = {};
+            act.forEach(e => {
+                if (!e._key) return;
+                updates[`${e._key}/settled`] = true;
+                updates[`${e._key}/settledBatch`] = batchId || ('settle_' + ts);
+                updates[`${e._key}/settledTimestamp`] = ts;
+                updates[`${e._key}/settledDate`] = str;
+                updates[`${e._key}/updatedAt`] = ts;
+            });
+            try {
+                await database.ref(LOGS_PATH).update(updates);
+                renderExpenses(); renderRepairedTable();
+            } catch (e) { console.warn('settle expenses', e); }
+        }
+
         function renderRepairedTable() {
             const pendingTbody = document.getElementById('pendingTableBody');
             const fixedTbody = document.getElementById('fixedTableBody');
@@ -2457,7 +2626,14 @@ function createSyncEngine(cfg) {
 
             document.getElementById('totalDevicesCount').innerText = `${allPending.length} / ${allFixed.length}`;
             document.getElementById('totalPartsCostSummary').innerText = grandPartsCost.toLocaleString() + " ج.م";
-            document.getElementById('totalNetProfitSummary').innerText = grandNetRepair.toLocaleString() + " ج.م";
+            const headerExpenses = activeExpensesTotal();
+            const grandNetAfterExpenses = grandNetRepair - headerExpenses;
+            const headerNetEl = document.getElementById('totalNetProfitSummary');
+            if (headerNetEl) {
+                headerNetEl.innerText = grandNetAfterExpenses.toLocaleString() + " ج.م";
+                headerNetEl.className = 'text-xl font-black font-mono ' + (grandNetAfterExpenses < 0 ? 'text-red-400' : 'text-amber-400');
+                headerNetEl.title = `صافي الأجهزة ${grandNetRepair.toLocaleString()} - هوالك ومصروفات ${headerExpenses.toLocaleString()}`;
+            }
             document.getElementById('totalRepairedAmount').innerText = grandTotal.toLocaleString() + " ج.م";
 
             document.getElementById('tabCountPending').innerText = allPending.length;
@@ -2483,6 +2659,11 @@ function createSyncEngine(cfg) {
                 fixedPartsSum += t.partsTotal;
                 fixedNetSum += t.netRepair;
             });
+
+            const activeExpTotal = activeExpensesTotal();
+            fixedNetSum = fixedNetSum - activeExpTotal;
+            const expFooterEl = document.getElementById('fixedFooterExpensesTotal');
+            if (expFooterEl) expFooterEl.innerHTML = `${activeExpTotal.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
 
             document.getElementById('fixedStatsBadge').innerText = `تم الإصلاح: ${filteredFixed.length} جهاز | صافي: ${fixedNetSum.toLocaleString()} ج`;
             document.getElementById('fixedFooterCount').innerText = filteredFixed.length.toLocaleString();
@@ -2647,7 +2828,7 @@ function createSyncEngine(cfg) {
             if (!feed) return;
 
             const recentLogs = repairedLogs
-                .filter(l => l)
+                .filter(l => l && l.type !== 'expense')
                 .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
                 .slice(-100)
                 .reverse();
