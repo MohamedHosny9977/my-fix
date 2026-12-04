@@ -1311,7 +1311,12 @@ function createSyncEngine(cfg) {
             }));
         }
         if (!op.sb) {
-            tasks.push((op.op === 'del' ? sbDelete(op.table, op.key) : sbUpsert(op.table, op.key, op.data)).then(function (okSb) {
+            /* v5: النسخة الاحتياطية append-only. الحذف بيترفع كسجل شاهد (tombstone) بدل DELETE،
+               عشان مفيش صلاحية حذف على anon وأي عملية حذف كانت هتفضل معلقة للأبد. */
+            var sbTask = (op.op === 'del')
+                ? sbUpsert(op.table, 'del|' + op.key, { deleted: true, key: String(op.key), deletedAt: Date.now() })
+                : sbUpsert(op.table, op.key, op.data);
+            tasks.push(sbTask.then(function (okSb) {
                 if (okSb) { op.sb = true; saveOut(op); }
             }));
         }
