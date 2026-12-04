@@ -1254,15 +1254,28 @@ function createSyncEngine(cfg) {
         if (c === '42501' || c === '42P01' || c === '42703' || c === '23502' || c === '23514') return true;
         return false;
     }
+    /* v10: اسم عمود الوقت بيختلف من جدول لجدول — repaired_logs مفيهوش updated_at (فيه created_at) */
+    var SB_TS_COL = { repaired_logs: 'created_at' };
+    function sbTsCol(table) { return SB_TS_COL[String(table)] || 'updated_at'; }
+    function sbRow(table, key, data) { var p = { key: String(key), data: data }; p[sbTsCol(table)] = new Date().toISOString(); return p; }
     async function sbUpsert(table, key, data) {
         if (!sb) return { ok: false, error: { code: 'no_client', status: 0, message: 'سوبابيز مش محمّل' } };
         if (!sbReady) { if (!(await sbAuth())) return { ok: false, error: { code: 'no_auth', status: 0, message: 'مفيش جلسة سوبابيز' } }; }
         try {
-            var res = await withTimeout(sb.from(table).upsert({ key: String(key), data: data, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 6000);
+            var payload = sbRow(table, key, data);
+            var res = await withTimeout(sb.from(table).upsert(payload, { onConflict: 'key' }), 6000);
             if (res === false) { var ti = { code: 'timeout', status: 0, message: 'مفيش رد من سوبابيز في 6 ثواني' }; lastSbError = __sbErrText(ti); return { ok: false, error: ti }; }
             if (res && res.error) {
                 /* التكرار مش خطأ: السجل موجود بالفعل في النسخة */
                 if (String(res.error.code) === '23505' || Number(res.error.status) === 409) return { ok: true, dup: true };
+                /* v10: لو عمود الوقت مش موجود في الجدول، نعيد مرة واحدة من غير عمود الوقت بدل ما السجل يفضل فاشل */
+                if (String(res.error.code) === 'PGRST204' && String(res.error.message || '').indexOf(sbTsCol(table)) >= 0) {
+                    try {
+                        var res2 = await withTimeout(sb.from(table).upsert({ key: String(key), data: data }, { onConflict: 'key' }), 6000);
+                        if (res2 && !res2.error) { lastSbError = null; return { ok: true }; }
+                        if (res2 && res2.error) res = res2;
+                    } catch (e3) {}
+                }
                 var info = __sbErrInfo(res);
                 lastSbError = __sbErrText(info);
                 return { ok: false, error: info };
@@ -1278,11 +1291,19 @@ function createSyncEngine(cfg) {
         if (!sb || !rows.length) return { ok: true };
         if (!sbReady) { if (!(await sbAuth())) return { ok: false, error: { code: 'no_auth', status: 0, message: 'مفيش جلسة سوبابيز' } }; }
         try {
-            var payload = rows.map(function (r) { return { key: String(r.key), data: r.data, updated_at: new Date().toISOString() }; });
+            var payload = rows.map(function (r) { return sbRow(table, r.key, r.data); });
             var res = await withTimeout(sb.from(table).upsert(payload, { onConflict: 'key' }), 15000);
             if (res === false) { var t2 = { code: 'timeout', status: 0, message: 'مفيش رد من سوبابيز في 15 ثانية' }; lastSbError = __sbErrText(t2); return { ok: false, error: t2 }; }
             if (res && res.error) {
                 if (String(res.error.code) === '23505' || Number(res.error.status) === 409) return { ok: true, dup: true };
+                /* v10: نفس الحماية للكتابة الجماعية */
+                if (String(res.error.code) === 'PGRST204' && String(res.error.message || '').indexOf(sbTsCol(table)) >= 0) {
+                    try {
+                        var res2b = await withTimeout(sb.from(table).upsert(rows.map(function (r) { return { key: String(r.key), data: r.data }; }), { onConflict: 'key' }), 15000);
+                        if (res2b && !res2b.error) { lastSbError = null; return { ok: true }; }
+                        if (res2b && res2b.error) res = res2b;
+                    } catch (e4) {}
+                }
                 var i2 = __sbErrInfo(res);
                 lastSbError = __sbErrText(i2);
                 return { ok: false, error: i2 };
@@ -2017,17 +2038,36 @@ function createSyncEngine(cfg) {
                 var card = document.createElement('div');
                 card.style.cssText = 'background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:86vh;overflow:auto;padding:14px;box-shadow:0 18px 40px rgba(0,0,0,.3)';
                 card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:15px">النسخة الاحتياطية (سوبابيز)</b><button id="__spClose" style="border:0;background:#eef2f7;border-radius:8px;padding:6px 10px;cursor:pointer">إغلاق</button></div>'
-                    + (needLogin ? '<div style="margin:10px 0;padding:10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px"><div style="font-size:13px;margin-bottom:8px">النسخة الاحتياطية محتاجة كلمة السر مرة واحدة على الجهاز ده (مش بتتخزن).</div><div style="display:flex;gap:6px"><input id="__spPw" type="password" placeholder="كلمة السر" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button id="__spLogin" style="border:0;background:#0ea5e9;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">دخول</button></div></div>' : '')
+                    + (needLogin ? '<div id="__spLoginBox" style="margin:10px 0;padding:10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px"><div style="font-size:13px;margin-bottom:8px">النسخة الاحتياطية محتاجة كلمة السر مرة واحدة على الجهاز ده (مش بتتخزن).</div><div style="display:flex;gap:6px"><input id="__spPw" type="password" placeholder="كلمة السر" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button id="__spLogin" style="border:0;background:#0ea5e9;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">دخول</button></div></div>' : '')
                     + '<textarea id="__spLog" readonly style="width:100%;height:180px;margin-top:10px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;direction:ltr;white-space:pre-wrap;font-family:monospace"></textarea>'
                     + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="__spRetry" style="border:0;background:#10b981;color:#fff;border-radius:8px;padding:9px 12px;cursor:pointer">إعادة المحاولة</button><button id="__spCopy" style="border:0;background:#334155;color:#fff;border-radius:8px;padding:9px 12px;cursor:pointer">نسخ اللوج</button><span id="__spMsg" style="font-size:12px;color:#0f766e;align-self:center"></span></div>';
                 wrap.appendChild(card);
                 document.body.appendChild(wrap);
                 var logEl = document.getElementById('__spLog');
                 if (logEl) logEl.value = __syncLogText();
-                var close = function () { try { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); } catch (e) {} };
+                var panelTimer = null;
+                var close = function () { try { clearInterval(panelTimer); } catch (e) {} try { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); } catch (e) {} };
                 document.getElementById('__spClose').onclick = close;
                 wrap.onclick = function (e) { if (e.target === wrap) close(); };
-                var refresh = function () { try { var l = document.getElementById('__spLog'); if (l) l.value = __syncLogText(); } catch (e) {} try { syncRepaint(); } catch (e) {} };
+                var refresh = function () {
+                    try { var l = document.getElementById('__spLog'); if (l) l.value = __syncLogText(); } catch (e) {}
+                    try {
+                        var st2 = SYNC.state();
+                        var box = document.getElementById('__spLoginBox');
+                        var msgEl = document.getElementById('__spMsg');
+                        if (box) {
+                            if (st2 && !st2.sbSignedOut) {
+                                /* v10: أول ما الدخول ينجح الكارت بيتشال من الصفحة نفسها — مش مخفي بس */
+                                try { if (box.parentNode) box.parentNode.removeChild(box); } catch (e0) {}
+                                if (msgEl) msgEl.innerText = 'داخل ✓';
+                            } else {
+                                if (msgEl && (msgEl.innerText || '').indexOf('بيدخل') >= 0) msgEl.innerText = '';
+                            }
+                        }
+                    } catch (e) {}
+                    try { syncRepaint(); } catch (e) {}
+                };
+                panelTimer = setInterval(function () { try { refresh(); } catch (e) {} }, 3000);
                 document.getElementById('__spRetry').onclick = function () {
                     var msg = document.getElementById('__spMsg');
                     try { msg.innerText = 'بيحاول…'; } catch (e) {}
