@@ -713,7 +713,7 @@
         async function sbSend(rows) {
             for (const r of rows) {
                 try {
-                    const res = await sb.from(r.table).upsert({ key: r.key, data: r.data }, { onConflict: 'key' });
+                    const res = await sb.from(r.table).upsert({ key: r.key, data: r.data }, { onConflict: 'key', ignoreDuplicates: true });
                     if (res.error) {
                         console.warn('Supabase mirror:', res.error.message);
                         sbEnqueue(r.table, r.key, r.data);
@@ -731,7 +731,7 @@
             const remaining = [];
             for (const item of q) {
                 try {
-                    const res = await sb.from(item.table).upsert({ key: item.key, data: item.data }, { onConflict: 'key' });
+                    const res = await sb.from(item.table).upsert({ key: item.key, data: item.data }, { onConflict: 'key', ignoreDuplicates: true });
                     if (res.error) remaining.push(item);
                 } catch (e) { remaining.push(item); }
             }
@@ -798,7 +798,7 @@
             onStatus: function (s, msg) {
                 var color = (s === 'online') ? 'green' : (s === 'emergency' ? 'orange' : 'red');
                 var text = msg || (s === 'online' ? 'متصل ومحفوظ أونلاين ✅' : (s === 'offline' ? 'أوفلاين — شغل محلي 💾' : 'جاري المزامنة...'));
-                try { updateSyncStatus(color, text); } catch (e) {}
+                try { syncRepaint(); } catch (e) {}
             },
             onReadError: function () { try { activateSupabaseFallback(); } catch (e) {} }
         }); } catch (e) { console.warn('SYNC init failed', e); return { start: function(){}, flush: function(){}, reconcile: function(){}, emergencyLoad: function(){}, provideCreds: function(){}, signOut: function(){}, state: function(){ return {}; }, cacheDump: function(){ return []; }, write: function(){}, remove: function(){} }; } })();
@@ -1097,6 +1097,14 @@ function createSyncEngine(cfg) {
     }
     function saveOut(op) { idbPut(ST_OUT, op); }
     function dropOut(op) { outbox = outbox.filter(function (o) { return o.id !== op.id; }); idbDel(ST_OUT, op.id); }
+    /* ===== v4: مؤشر صادق ===== */
+    function unsyncedCount() { var n = 0; for (var i = 0; i < outbox.length; i++) { if (outbox[i] && !outbox[i].fb) n++; } return n; }
+    function refreshStatus() {
+        var n = unsyncedCount();
+        if (n > 0) { setStatus('pending', 'فيه تعديلات مستنية المزامنة (' + n + ')'); }
+        else { setStatus(fbOnline ? 'online' : 'offline', fbOnline ? '' : 'أوفلاين — شغل محلي'); }
+        try { var lag = outbox.length - n; if (lag > 0) warn('mirror lag: ' + lag + ' record(s) waiting for the Supabase copy; Firebase already has them'); } catch (e) {}
+    }
 
     /* ---------------- helpers ---------------- */
     function log() { try { console.log.apply(console, ['[sync]'].concat([].slice.call(arguments))); } catch (e) {} }
@@ -1138,28 +1146,15 @@ function createSyncEngine(cfg) {
     function creds() { try { return cfg.getCreds ? cfg.getCreds() : null; } catch (e) { return null; } }
     function provideCreds(email, password) { if (!email || !password) return; memCreds = { email: email, password: password }; sbReady = false; }
     async function sbAuth() {
-        if (!sb) return false;
-        if (sbReady) return true;
-        // 1) جلسة Supabase محفوظة (supabase-js بيحفظها بنفسه) — من غير أي باسورد
-        try {
-            var gs = await sb.auth.getSession();
-            var sess = gs && gs.data && gs.data.session;
-            if (sess && sess.access_token) { sbReady = true; return true; }
-        } catch (e) {}
-        // 2) بيانات الدخول اللي اتقدمت في الذاكرة وقت تسجيل الدخول
-        var c = memCreds || creds();
-        if (!c || !c.email || !c.password) return false;
-        try {
-            var r = await sb.auth.signInWithPassword({ email: c.email, password: c.password });
-            if (r.error) { warn('sb auth', r.error.message); return false; }
-            sbReady = true; return true;
-        } catch (e) { warn('sb auth', e); return false; }
+        /* v4: النسخة الاحتياطية بتتكلم مع Supabase بمفتاح anon العام بس (مفيش باسورد جوه الملف)،
+           ومش مربوطة بباسورد فايرباس، فتغيير باسورده مش بيوقفها. الصلاحية بتتحدد من RLS. */
+        return !!sb;
     }
     async function sbUpsert(table, key, data) {
         if (!sb) return false;
         if (!sbReady) { if (!(await sbAuth())) return false; }
         try {
-            var res = await withTimeout(sb.from(table).upsert({ key: String(key), data: data, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 6000);
+            var res = await withTimeout(sb.from(table).upsert({ key: String(key), data: data, updated_at: new Date().toISOString() }, { onConflict: 'key', ignoreDuplicates: true }), 6000);
             if (res === false) { warn('sb upsert timeout'); return false; }
             if (res.error) { warn('sb upsert', res.error.message); return false; }
             return true;
@@ -1170,7 +1165,7 @@ function createSyncEngine(cfg) {
         if (!sbReady) { if (!(await sbAuth())) return false; }
         try {
             var payload = rows.map(function (r) { return { key: String(r.key), data: r.data, updated_at: new Date().toISOString() }; });
-            var res = await withTimeout(sb.from(table).upsert(payload, { onConflict: 'key' }), 15000);
+            var res = await withTimeout(sb.from(table).upsert(payload, { onConflict: 'key', ignoreDuplicates: true }), 15000);
             if (res === false) { warn('sb bulk timeout'); return false; }
             if (res.error) { warn('sb bulk upsert', res.error.message); return false; }
             return true;
@@ -1321,8 +1316,8 @@ function createSyncEngine(cfg) {
             }));
         }
         if (tasks.length) { try { await Promise.all(tasks); } catch (e) { warn('pushOp', e); } }
-        if (op.fb && op.sb) { dropOut(op); retryDelay = 10000; }
-        else { setStatus('pending', 'فيه تعديلات مستنية المزامنة'); scheduleRetry(); }
+        if (op.fb && op.sb) { dropOut(op); retryDelay = 10000; refreshStatus(); }
+        else { refreshStatus(); scheduleRetry(); }
     }
 
     /* ---------------- flush ---------------- */
@@ -1332,7 +1327,8 @@ function createSyncEngine(cfg) {
         try {
             var ops = outbox.slice();
             for (var i = 0; i < ops.length; i++) await pushOp(ops[i]);
-            if (!outbox.length) { setStatus(fbOnline ? 'online' : 'offline', fbOnline ? '' : 'أوفلاين — شغل محلي'); retryDelay = 10000; }
+            refreshStatus();
+            if (!outbox.length) { retryDelay = 10000; }
         } catch (e) { warn('flush', e); } finally {
             flushing = false;
             if (outbox.length) scheduleRetry();
@@ -1404,7 +1400,7 @@ function createSyncEngine(cfg) {
                 }
                 if (toSb.length || toFb.length) log('reconcile', node, 'toSb', toSb.length, 'toFb', toFb.length);
             }
-            setStatus(fbOnline ? 'online' : 'offline', '');
+            refreshStatus();
         } catch (e) { warn('reconcile', e); } finally { reconciling = false; }
     }
 
@@ -1491,7 +1487,7 @@ function createSyncEngine(cfg) {
                 if (!on) { setStatus('offline', 'أوفلاين — شغل محلي'); setTimeout(function () { if (!fbOnline) startEmergency(); }, 6000); }
                 else {
                     stopEmergency();
-                    setStatus('online', '');
+                    refreshStatus();
                     flush().then(function () { return reconcile(); });
                 }
             });
@@ -1545,7 +1541,7 @@ function createSyncEngine(cfg) {
             reconcile();
             setInterval(function () { flush(); }, 60000);
             setInterval(function () { reconcile(); }, RECONCILE_MS);
-            setStatus('online', '');
+            refreshStatus();
         },
         flush: flush,
         provideCreds: provideCreds,
@@ -1636,6 +1632,7 @@ function createSyncEngine(cfg) {
                 repairedLogs = [];
             }
 
+            __dataLoaded = false; __pendingNodes = 2; __startLoadGate();
             renderAll();
             updateSyncStatus('orange', 'جاري المزامنة...');
             setTimeout(() => { sbFlushQueue(); sbReconcileOnce(); }, 20000);
@@ -1719,7 +1716,8 @@ function createSyncEngine(cfg) {
                 persistAndRender();
             });
 
-            logRef.once('value', () => { isInitialLogsLoad = false; });
+            logRef.once('value', () => { isInitialLogsLoad = false; __nodeLoaded(); });
+            devRef.once('value', () => { __nodeLoaded(); });
 
             devRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
             logRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
@@ -1727,16 +1725,17 @@ function createSyncEngine(cfg) {
             database.ref('.info/connected').on('value', (snap) => {
                 if (snap.val() === true) {
                     firebaseConnected = true;
-                    updateSyncStatus('green', 'متصل ومحفوظ أونلاين ✅');
+                    syncRepaint();
                 } else {
                     firebaseConnected = false;
-                    updateSyncStatus('red', 'غير متصل 🔒');
+                    syncRepaint();
                     scheduleSupabaseFallback();
                 }
             });
         }
 
         function persistAndRender() {
+            if (!__dataLoaded) { renderAll(); return; }
             localStorage.setItem(LOCAL_DEVICES_KEY, JSON.stringify(repairedDevices));
             localStorage.setItem(LOCAL_LOGS_KEY, JSON.stringify(repairedLogs));
             renderAll();
@@ -1772,7 +1771,93 @@ function createSyncEngine(cfg) {
             __refreshing = false;
         }
 
+
+        /* ===== v4: بوابتان — تحميل أولى + لمبتان منفصلتان (فايرباس / سوبابيز). حالة عرض فقط، مسار البيانات كما هو ===== */
+        var __dataLoaded = false, __loadGateTimer = null, __pendingNodes = 1;
+        function __v4TotalIds() { return ['totalMarket','totalSnCount','totalDevicesCount','totalRepairedAmount','totalPartsCostSummary','totalNetProfitSummary','fixedFooterWorkTotal','fixedFooterPartsTotal','fixedFooterExpensesTotal','fixedFooterNetTotal','expensesGrandTotal','expensesActiveTotal']; }
+        function __lampCss() { return 'display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.18);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:900;font-family:Tajawal,sans-serif;color:#fff;white-space:nowrap'; }
+        function __lampDotCss() { return 'width:8px;height:8px;border-radius:50%;background:#64748b;display:inline-block;flex:0 0 auto'; }
+        function __ensureLamps() {
+            try {
+                if (document.getElementById('__lamps')) return true;
+                var anchorEl = document.getElementById('syncIndicator') || document.getElementById('syncText');
+                if (!anchorEl || !anchorEl.parentNode) return false;
+                var wrap = document.createElement('div');
+                wrap.id = '__lamps';
+                wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:6px auto 0;direction:rtl';
+                wrap.innerHTML = '<span id="lampFb" style="' + __lampCss() + '"><i id="lampFbDot" style="' + __lampDotCss() + '"></i><span id="lampFbTxt">فايرباس</span></span>'
+                               + '<span id="lampSb" style="' + __lampCss() + '"><i id="lampSbDot" style="' + __lampDotCss() + '"></i><span id="lampSbTxt">سوبابيز</span></span>';
+                anchorEl.parentNode.insertBefore(wrap, anchorEl.nextSibling);
+                try { var oi = document.getElementById('syncIndicator'); if (oi) oi.style.display = 'none'; var ot = document.getElementById('syncText'); if (ot) ot.style.display = 'none'; } catch (e) {}
+                return true;
+            } catch (e) { return false; }
+        }
+        function __paintLamp(id, state, text) {
+            var dot = document.getElementById(id + 'Dot');
+            if (dot) dot.style.background = (state === 'ok' ? '#10b981' : (state === 'warn' ? '#f59e0b' : (state === 'off' ? '#94a3b8' : '#ef4444')));
+            var t = document.getElementById(id + 'Txt'); if (t) t.innerText = text;
+        }
+        function __setLoadingGate(on) {
+            try {
+                var el = document.getElementById('__loadGate');
+                if (on) {
+                    if (!el) {
+                        el = document.createElement('div');
+                        el.id = '__loadGate';
+                        el.style.cssText = 'position:fixed;inset:0;z-index:4000;background:rgba(15,23,42,0.94);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-family:Tajawal,sans-serif;font-size:20px;font-weight:900;direction:rtl;text-align:center;padding:24px';
+                        el.innerHTML = '<div id="__loadGateText">بيحمّل البيانات... ⏳</div><div id="__loadGateBtn" style="display:none;background:#f59e0b;color:#111;border-radius:14px;padding:10px 18px;font-size:15px;font-weight:900;cursor:pointer">اعرض البيانات المحفوظة على الجهاز</div>';
+                        document.body.appendChild(el);
+                        var b = document.getElementById('__loadGateBtn');
+                        if (b) b.onclick = function () { __dataLoaded = true; __setLoadingGate(false); try { if (typeof triggerRender === 'function') triggerRender(); else renderAll(); } catch (e) {} };
+                    }
+                    var ids = __v4TotalIds();
+                    for (var i = 0; i < ids.length; i++) { var t = document.getElementById(ids[i]); if (t && t.getAttribute && !t.getAttribute('data-v4ph')) { t.setAttribute('data-v4ph', t.innerHTML); t.innerHTML = 'بيحمّل...'; } }
+                } else {
+                    if (el && el.parentNode) el.parentNode.removeChild(el);
+                    var ids2 = __v4TotalIds();
+                    for (var j = 0; j < ids2.length; j++) { var t2 = document.getElementById(ids2[j]); if (t2 && t2.getAttribute && t2.getAttribute('data-v4ph')) { t2.innerHTML = t2.getAttribute('data-v4ph'); t2.removeAttribute('data-v4ph'); } }
+                }
+            } catch (e) {}
+        }
+        function __startLoadGate() {
+            __ensureLamps();
+            __setLoadingGate(true);
+            syncRepaint();
+            try { clearTimeout(__loadGateTimer); } catch (e) {}
+            __loadGateTimer = setTimeout(function () {
+                if (__dataLoaded) return;
+                var t = document.getElementById('__loadGateText'); if (t) t.innerText = 'الاتصال بطيء... بنحاول تاني ⏳';
+                var b = document.getElementById('__loadGateBtn'); if (b) b.style.display = 'inline-block';
+            }, 12000);
+        }
+        function __markLoaded() {
+            if (__dataLoaded) return;
+            __dataLoaded = true;
+            try { clearTimeout(__loadGateTimer); } catch (e) {}
+            __setLoadingGate(false);
+            try { if (typeof triggerRender === 'function') triggerRender(); else renderAll(); } catch (e) {}
+            syncRepaint();
+        }
+        function __nodeLoaded() { __pendingNodes = __pendingNodes - 1; if (__pendingNodes <= 0) __markLoaded(); }
+        /* موديل اللمبتين: فايرباس = المصدر (أحمر لو فيه كتابة ما وصلتش). سوبابيز = نسخة احتياطية (أصفر لو متأخرة، مش إنذار). */
+        function syncRepaint() {
+            try {
+                if (!__ensureLamps()) return;
+                if (!__dataLoaded) { __paintLamp('lampFb', 'off', 'فايرباس: بيحمّل'); __paintLamp('lampSb', 'off', 'سوبابيز: بيحمّل'); return; }
+                var st = (typeof SYNC !== 'undefined' && SYNC && SYNC.state) ? SYNC.state() : null;
+                if (!st || !st.outbox) { __paintLamp('lampFb', 'off', 'فايرباس'); __paintLamp('lampSb', 'off', 'سوبابيز'); return; }
+                var fbP = 0, sbP = 0;
+                for (var i = 0; i < st.outbox.length; i++) { var o = st.outbox[i]; if (!o) continue; if (!o.fb) fbP++; if (!o.sb) sbP++; }
+                if (fbP > 0) __paintLamp('lampFb', 'bad', 'فايرباس: ' + fbP + ' مستني');
+                else if (!st.fbOnline) __paintLamp('lampFb', 'off', 'فايرباس: أوفلاين');
+                else __paintLamp('lampFb', 'ok', 'فايرباس ✓');
+                if (sbP > 0) __paintLamp('lampSb', 'warn', 'سوبابيز: ' + sbP + ' مستني');
+                else __paintLamp('lampSb', 'ok', 'سوبابيز ✓');
+            } catch (e) {}
+        }
+
         function renderAll() {
+            if (!__dataLoaded) { return; }
             updateDatalists();
             renderRepairedTable();
             renderExpenses();
