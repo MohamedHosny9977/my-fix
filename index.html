@@ -3861,5 +3861,89 @@ function createSyncEngine(cfg) {
     window.__viewerSelfTest = function () { try { frame.contentWindow.postMessage({ type: 'viewer-selftest' }, '*'); } catch (e) {} };
 })();
 </script>
+<script>
+/* v14: سطر "آخر نسخة نزلتها" — للقراءة بس.
+   بيحفظ تاريخ آخر تحميل ناجح في مفتاح واحد على الجهاز اسمه __lastBackupDownloadAt.
+   مش بيلمس أي مفتاح تاني، ومفيش أي كتابة على فايرباس أو سوبابيز ولا أي طلب شبكة. */
+(function () {
+    if (window.__lastBackupLineInit) return; window.__lastBackupLineInit = true;
+    var KEY = '__lastBackupDownloadAt';
+    var STALE_DAYS = 7;
+    var lastInfo = null, lastTxt = '';
+    function el(id) { return document.getElementById(id); }
+    function readAt() {
+        try { var v = parseInt(localStorage.getItem(KEY), 10); return (isFinite(v) && v > 0) ? v : 0; } catch (e) { return 0; }
+    }
+    function writeAt(ms) { try { localStorage.setItem(KEY, String(ms)); } catch (e) {} }
+    function daysSince(ms) {
+        var a = new Date(ms); a.setHours(0, 0, 0, 0);
+        var b = new Date(); b.setHours(0, 0, 0, 0);
+        var d = Math.round((b.getTime() - a.getTime()) / 86400000);
+        return d > 0 ? d : 0;
+    }
+    function label(ms) {
+        if (!ms) return 'لم تنزل نسخة بعد';
+        var d = daysSince(ms);
+        if (d === 0) return 'آخر نسخة نزلتها: النهاردة';
+        if (d === 1) return 'آخر نسخة نزلتها: منذ يوم';
+        if (d === 2) return 'آخر نسخة نزلتها: منذ يومين';
+        if (d <= 10) return 'آخر نسخة نزلتها: منذ ' + d + ' أيام';
+        return 'آخر نسخة نزلتها: منذ ' + d + ' يوم';
+    }
+    function paint() {
+        var s = el('__lastBackupLine'); if (!s) return;
+        var ms = readAt();
+        var stale = !!ms && daysSince(ms) > STALE_DAYS;
+        s.textContent = (stale ? '⚠️ ' : '') + label(ms);
+        s.style.color = stale ? '#ffffff' : 'rgba(255,255,255,0.85)';
+        s.style.background = stale ? '#b91c1c' : 'rgba(255,255,255,0.12)';
+        s.style.borderColor = stale ? '#7f1d1d' : 'rgba(255,255,255,0.18)';
+    }
+    function mount() {
+        if (el('__lastBackupLine')) return true;
+        var wrap = el('__lamps'); if (!wrap) return false;
+        var s = document.createElement('span');
+        s.id = '__lastBackupLine';
+        s.style.cssText = 'display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:900;font-family:Tajawal,sans-serif;white-space:nowrap;border:1px solid rgba(255,255,255,0.18);color:rgba(255,255,255,0.85);background:rgba(255,255,255,0.12)';
+        wrap.appendChild(s);
+        paint();
+        return true;
+    }
+    function inLamps(n) {
+        while (n && n.nodeType === 3) n = n.parentNode;
+        while (n && n.nodeType === 1) { if (n.id === '__lamps') return true; n = n.parentNode; }
+        return false;
+    }
+    function tick() {
+        var t = el('__fullBackupTxt');
+        if (t) {
+            var txt = String(t.textContent || '');
+            if (txt !== lastTxt) {
+                lastTxt = txt;
+                if (txt.indexOf('نزل') !== -1 && txt.indexOf('فشل') === -1) { writeAt(Date.now()); paint(); }
+            }
+        }
+        if (window.__lastBackupInfo && window.__lastBackupInfo !== lastInfo) { lastInfo = window.__lastBackupInfo; writeAt(Date.now()); paint(); }
+        if (!el('__lastBackupLine') && el('__fullBackupBtn')) { try { mount(); } catch (e) {} }
+    }
+    try {
+        new MutationObserver(function (recs) {
+            for (var i = 0; i < recs.length; i++) {
+                if (inLamps(recs[i].target)) { try { tick(); } catch (e) {} return; }
+            }
+        }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    } catch (e) {}
+    var tries = 0;
+    var iv = setInterval(function () {
+        tries++;
+        var ok = false; try { ok = mount(); } catch (e) {}
+        if (ok) { clearInterval(iv); return; }
+        if (tries >= 40) clearInterval(iv);
+    }, 1000);
+    try { setInterval(function () { try { tick(); paint(); } catch (e) {} }, 30000); } catch (e) {}
+    try { document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { tick(); paint(); } catch (e) {} } }); } catch (e) {}
+    try { window.addEventListener('storage', function (e) { if (e && e.key === KEY) paint(); }); } catch (e) {}
+})();
+</script>
 </body>
 </html>
