@@ -1804,21 +1804,20 @@ function createSyncEngine(cfg) {
         }
         function __setLoadingGate(on) {
             try {
-                var el = document.getElementById('__loadGate');
+                var chip = document.getElementById('__loadChip');
                 if (on) {
-                    if (!el) {
-                        el = document.createElement('div');
-                        el.id = '__loadGate';
-                        el.style.cssText = 'position:fixed;inset:0;z-index:4000;background:rgba(15,23,42,0.94);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-family:Tajawal,sans-serif;font-size:20px;font-weight:900;direction:rtl;text-align:center;padding:24px';
-                        el.innerHTML = '<div id="__loadGateText">بيحمّل البيانات... ⏳</div><div id="__loadGateBtn" style="display:none;background:#f59e0b;color:#111;border-radius:14px;padding:10px 18px;font-size:15px;font-weight:900;cursor:pointer">اعرض البيانات المحفوظة على الجهاز</div>';
-                        document.body.appendChild(el);
-                        var b = document.getElementById('__loadGateBtn');
-                        if (b) b.onclick = function () { __dataLoaded = true; __setLoadingGate(false); try { if (typeof triggerRender === 'function') triggerRender(); else renderAll(); } catch (e) {} };
-                    }
+                    if (!chip) {
+                        chip = document.createElement('div');
+                        chip.id = '__loadChip';
+                        chip.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;margin:8px auto;padding:7px 14px;border-radius:999px;background:rgba(245,158,11,0.16);color:#b45309;font-family:Tajawal,sans-serif;font-size:12px;font-weight:900;direction:rtl;width:max-content;max-width:92%;box-shadow:0 1px 2px rgba(0,0,0,0.06)';
+                        chip.innerText = '⏳ بيحمّل البيانات...';
+                        var host = document.getElementById('mainContent') || document.body;
+                        try { host.insertBefore(chip, host.firstChild); } catch (e) { document.body.appendChild(chip); }
+                    } else { chip.innerText = '⏳ بيحمّل البيانات...'; }
                     var ids = __v4TotalIds();
                     for (var i = 0; i < ids.length; i++) { var t = document.getElementById(ids[i]); if (t && t.getAttribute && !t.getAttribute('data-v4ph')) { t.setAttribute('data-v4ph', t.innerHTML); t.innerHTML = 'بيحمّل...'; } }
                 } else {
-                    if (el && el.parentNode) el.parentNode.removeChild(el);
+                    if (chip && chip.parentNode) chip.parentNode.removeChild(chip);
                     var ids2 = __v4TotalIds();
                     for (var j = 0; j < ids2.length; j++) { var t2 = document.getElementById(ids2[j]); if (t2 && t2.getAttribute && t2.getAttribute('data-v4ph')) { t2.innerHTML = t2.getAttribute('data-v4ph'); t2.removeAttribute('data-v4ph'); } }
                 }
@@ -1831,8 +1830,12 @@ function createSyncEngine(cfg) {
             try { clearTimeout(__loadGateTimer); } catch (e) {}
             __loadGateTimer = setTimeout(function () {
                 if (__dataLoaded) return;
-                var t = document.getElementById('__loadGateText'); if (t) t.innerText = 'الاتصال بطيء... بنحاول تاني ⏳';
-                var b = document.getElementById('__loadGateBtn'); if (b) b.style.display = 'inline-block';
+                var chip = document.getElementById('__loadChip');
+                if (chip) chip.innerText = '⏳ الاتصال بطيء... بنحاول تاني';
+                try {
+                    var cached = (typeof SYNC !== 'undefined' && SYNC && SYNC.cacheDump) ? SYNC.cacheDump('ledger').length : 0;
+                    if (cached > 0) { __dataLoaded = true; __setLoadingGate(false); if (typeof triggerRender === 'function') triggerRender(); else renderAll(); syncRepaint(); }
+                } catch (e) {}
             }, 12000);
         }
         function __markLoaded() {
