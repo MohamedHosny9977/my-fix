@@ -1094,6 +1094,42 @@ function createSyncEngine(cfg) {
     }
     function saveOut(op) { idbPut(ST_OUT, op); }
     function dropOut(op) { outbox = outbox.filter(function (o) { return o.id !== op.id; }); idbDel(ST_OUT, op.id); }
+    /* v9: العمليات اللي اتعلّمت "فاشلة" في النسخ القديمة (زمن 42501 / مفيش جلسة / اسم جدول فاضي)
+       بتتراجع مرة واحدة بالمسار الجديد — بس بعد التأكد إنها مش قديمة: بنقارن وقت العملية بوقت السجل
+       الحالي في فايرباس. القديم اللي اتعدّل بعده بيتشال، مش بيتبعت. */
+    async function __retryLegacyFailed() {
+        var retried = 0, dropped = 0;
+        var list = outbox.slice();
+        for (var i = 0; i < list.length; i++) {
+            var o = list[i];
+            if (!o || o.sb || !o.sbFailed) continue;
+            if (!o.table) { try { o.table = tableFor(o.node); } catch (e) {} }
+            var stale = false;
+            try {
+                var snap = await cfg.database.ref(o.node + '/' + o.key).once('value');
+                var cur = snap ? snap.val() : null;
+                var curTs = cur ? Number(cur.lastUpdated || cur.updatedAt || 0) : 0;
+                var opTs = Number(o.ts || 0);
+                if (o.op === 'del') {
+                    if (cur && curTs > opTs) stale = true;
+                } else if (cur) {
+                    if (curTs && opTs && curTs > opTs) stale = true;
+                } else {
+                    for (var d = 0; d < outbox.length; d++) {
+                        var q = outbox[d];
+                        if (q && q.op === 'del' && q.node === o.node && String(q.key) === String(o.key)) { stale = true; break; }
+                    }
+                }
+            } catch (e) {}
+            if (stale) { dropOut(o); dropped++; continue; }
+            o.sbFailed = false; o.sbPerm = false; o.sbTries = 0;
+            o.sbCode = null; o.sbErr = null; o.sbStatus = 0;
+            o.sbRetryV9 = true; saveOut(o); retried++;
+        }
+        if (retried) { try { lastSbError = null; } catch (e) {} }
+        try { if (retried || dropped) console.log('[sync] mirror retry: retried ' + retried + ', dropped stale ' + dropped); } catch (e) {}
+        return { retried: retried, dropped: dropped };
+    }
     /* ===== v4: مؤشر صادق ===== */
     function unsyncedCount() { var n = 0; for (var i = 0; i < outbox.length; i++) { if (outbox[i] && !outbox[i].fb) n++; } return n; }
     function mirrorStats() {
@@ -1363,9 +1399,10 @@ function createSyncEngine(cfg) {
             }));
         }
         if (!op.sb && !op.sbFailed) {
+            var tbl = op.table || tableFor(op.node);
             var sbTask = (op.op === 'del')
-                ? sbUpsert(op.table, 'del|' + op.key, { deleted: true, key: String(op.key), deletedAt: Date.now() })
-                : sbUpsert(op.table, op.key, op.data);
+                ? sbUpsert(tbl, 'del|' + op.key, { deleted: true, key: String(op.key), deletedAt: Date.now() })
+                : sbUpsert(tbl, op.key, op.data);
             tasks.push(sbTask.then(function (res) {
                 if (res && res.ok) { op.sb = true; op.sbErr = null; op.sbCode = null; op.sbTries = 0; saveOut(op); return; }
                 var info = (res && res.error) || { code: 'unknown', status: 0, message: 'خطأ غير معروف' };
@@ -1636,6 +1673,7 @@ function createSyncEngine(cfg) {
             outbox = ops || [];
             __recoverOnce();
             await hydrate();
+            __retryLegacyFailed();
             sbInit();
             await sbAuth();
             rawRef = cfg.database.ref.bind(cfg.database);
@@ -1649,6 +1687,7 @@ function createSyncEngine(cfg) {
         },
         flush: flush,
         recoverOnce: __recoverOnce,
+        retryFailed: function () { return __retryLegacyFailed(); },
         provideCreds: provideCreds,
         signOut: async function () {
             try { if (sb) await sb.auth.signOut(); } catch (e) {}
@@ -1662,7 +1701,7 @@ function createSyncEngine(cfg) {
         remove: function (node, key) { onRemove(node, node + '/' + key, String(key)); },
         state: function () {
             return { status: status, fbOnline: fbOnline, emergency: emergency, sbReady: sbReady,
-                     outbox: outbox.map(function (o) { return { node: o.node, key: o.key, op: o.op, fb: o.fb, sb: o.sb, sbFailed: !!o.sbFailed, sbPerm: !!o.sbPerm, sbErr: o.sbErr || null, sbCode: o.sbCode || null, sbTries: o.sbTries || 0 }; }),
+                     outbox: outbox.map(function (o) { return { node: o.node, key: o.key, op: o.op, ts: Number(o.ts || 0), fb: o.fb, sb: o.sb, sbFailed: !!o.sbFailed, sbPerm: !!o.sbPerm, sbErr: o.sbErr || null, sbCode: o.sbCode || null, sbTries: o.sbTries || 0 }; }),
                      mirror: mirrorStats(), sbSignedOut: !!sbSignedOut, sbLastError: lastSbError,
                      cacheSize: Object.keys(cache).length, idb: !!idb, lastError: lastError };
         },
@@ -1934,6 +1973,7 @@ function createSyncEngine(cfg) {
                 wrap.innerHTML = '<span id="lampFb" style="' + __lampCss() + '"><i id="lampFbDot" style="' + __lampDotCss() + '"></i><span id="lampFbTxt">فايرباس</span></span>'
                                + '<span id="lampSb" style="' + __lampCss() + '"><i id="lampSbDot" style="' + __lampDotCss() + '"></i><span id="lampSbTxt">سوبابيز</span></span>';
                 anchorEl.parentNode.insertBefore(wrap, anchorEl.nextSibling);
+                try { var __lw = document.getElementById('lampSb'); if (__lw) { __lw.style.cursor = 'pointer'; __lw.setAttribute('role','button'); __lw.title = __lw.title || 'اضغط لتشغيل النسخة الاحتياطية'; __lw.onclick = __openSyncPanel; } } catch (e) {}
                 try { var oi = document.getElementById('syncIndicator'); if (oi) oi.style.display = 'none'; var ot = document.getElementById('syncText'); if (ot) ot.style.display = 'none'; } catch (e) {}
                 return true;
             } catch (e) { return false; }
@@ -1942,6 +1982,86 @@ function createSyncEngine(cfg) {
             var dot = document.getElementById(id + 'Dot');
             if (dot) dot.style.background = (state === 'ok' ? '#10b981' : (state === 'warn' ? '#f59e0b' : (state === 'off' ? '#94a3b8' : '#ef4444')));
             var t = document.getElementById(id + 'Txt'); if (t) t.innerText = text;
+        }
+        /* v9: لوحة حالة النسخة الاحتياطية — بتفتح بالضغط على لمبة سوبابيز.
+           اللوج فيه خدمة/وقت/كود/حالة/مفتاح السجل/عدد المحاولات بس — مفيش أسماء عملاء ولا ملاحظات ولا أي بيانات. */
+        function __syncLogText() {
+            var lines = [], st = null;
+            try { st = SYNC.state(); } catch (e) {}
+            try { lines.push('service=supabase'); } catch (e) {}
+            lines.push('time=' + new Date().toISOString());
+            if (!st || !st.outbox) { lines.push('state=no-engine'); return lines.join('\n'); }
+            var ops = st.outbox.filter(function (o) { return !o.sb; });
+            var pend = ops.filter(function (o) { return !o.sbFailed; }).length;
+            var fail = ops.filter(function (o) { return o.sbFailed; }).length;
+            lines.push('auth=' + (st.sbSignedOut ? 'signed-out' : 'signed-in'));
+            lines.push('pending=' + pend + ' failed=' + fail);
+            ops.slice(0, 40).forEach(function (o, i) {
+                var t = ''; try { t = new Date(Number(o.ts) || 0).toISOString(); } catch (e) { t = '-'; }
+                lines.push((i + 1) + ') key=' + String(o.key) + ' op=' + String(o.op || 'set') + ' ts=' + t
+                    + ' code=' + String(o.sbCode || '-') + ' status=' + String(o.sbStatus || 0)
+                    + ' tries=' + String(o.sbTries || 0) + (o.sbFailed ? ' failed' : ' pending'));
+            });
+            if (!ops.length) lines.push('all-synced');
+            return lines.join('\n');
+        }
+        function __openSyncPanel() {
+            try {
+                var old = document.getElementById('__syncPanel');
+                if (old && old.parentNode) old.parentNode.removeChild(old);
+                var st = null; try { st = SYNC.state(); } catch (e) {}
+                var needLogin = !!(st && st.sbSignedOut);
+                var wrap = document.createElement('div');
+                wrap.id = '__syncPanel';
+                wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;direction:rtl';
+                var card = document.createElement('div');
+                card.style.cssText = 'background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:86vh;overflow:auto;padding:14px;box-shadow:0 18px 40px rgba(0,0,0,.3)';
+                card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:15px">النسخة الاحتياطية (سوبابيز)</b><button id="__spClose" style="border:0;background:#eef2f7;border-radius:8px;padding:6px 10px;cursor:pointer">إغلاق</button></div>'
+                    + (needLogin ? '<div style="margin:10px 0;padding:10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px"><div style="font-size:13px;margin-bottom:8px">النسخة الاحتياطية محتاجة كلمة السر مرة واحدة على الجهاز ده (مش بتتخزن).</div><div style="display:flex;gap:6px"><input id="__spPw" type="password" placeholder="كلمة السر" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button id="__spLogin" style="border:0;background:#0ea5e9;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">دخول</button></div></div>' : '')
+                    + '<textarea id="__spLog" readonly style="width:100%;height:180px;margin-top:10px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;direction:ltr;white-space:pre-wrap;font-family:monospace"></textarea>'
+                    + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="__spRetry" style="border:0;background:#10b981;color:#fff;border-radius:8px;padding:9px 12px;cursor:pointer">إعادة المحاولة</button><button id="__spCopy" style="border:0;background:#334155;color:#fff;border-radius:8px;padding:9px 12px;cursor:pointer">نسخ اللوج</button><span id="__spMsg" style="font-size:12px;color:#0f766e;align-self:center"></span></div>';
+                wrap.appendChild(card);
+                document.body.appendChild(wrap);
+                var logEl = document.getElementById('__spLog');
+                if (logEl) logEl.value = __syncLogText();
+                var close = function () { try { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); } catch (e) {} };
+                document.getElementById('__spClose').onclick = close;
+                wrap.onclick = function (e) { if (e.target === wrap) close(); };
+                var refresh = function () { try { var l = document.getElementById('__spLog'); if (l) l.value = __syncLogText(); } catch (e) {} try { syncRepaint(); } catch (e) {} };
+                document.getElementById('__spRetry').onclick = function () {
+                    var msg = document.getElementById('__spMsg');
+                    try { msg.innerText = 'بيحاول…'; } catch (e) {}
+                    var pr = null;
+                    try { pr = SYNC.retryFailed(); } catch (e) {}
+                    Promise.resolve(pr).then(function (r) {
+                        try { msg.innerText = r && r.retried ? ('رجع ' + r.retried + ' للمحاولة' + (r.dropped ? ' و' + r.dropped + ' قديم اتشال' : '')) : 'مفيش عمليات فاشلة'; } catch (e) {}
+                        try { if (SYNC.flush) SYNC.flush(); } catch (e) {}
+                        setTimeout(refresh, 2500); setTimeout(refresh, 7000);
+                    }).catch(function () { setTimeout(refresh, 2500); });
+                };
+                document.getElementById('__spCopy').onclick = function () {
+                    var msg = document.getElementById('__spMsg'), ta = document.getElementById('__spLog');
+                    try {
+                        var txt = ta ? ta.value : '';
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(txt).then(function () { try { msg.innerText = 'اتنسخ'; } catch (e) {} }, function () { try { ta.removeAttribute('readonly'); ta.select(); document.execCommand('copy'); ta.setAttribute('readonly', 'readonly'); msg.innerText = 'اتنسخ'; } catch (e) { msg.innerText = 'علّم على النص وانسخه'; } });
+                        } else { ta.removeAttribute('readonly'); ta.select(); document.execCommand('copy'); ta.setAttribute('readonly', 'readonly'); msg.innerText = 'اتنسخ'; }
+                    } catch (e) { try { msg.innerText = 'علّم على النص وانسخه'; } catch (x) {} }
+                };
+                var lb = document.getElementById('__spLogin');
+                if (lb) lb.onclick = function () {
+                    var msg = document.getElementById('__spMsg'), pw = '';
+                    try { pw = document.getElementById('__spPw').value || ''; } catch (e) {}
+                    if (!pw) { try { msg.innerText = 'اكتب كلمة السر'; } catch (e) {} return; }
+                    var em = ''; try { em = (auth && auth.currentUser && auth.currentUser.email) || ''; } catch (e) {}
+                    if (!em) { try { msg.innerText = 'سجّل دخولك الأول'; } catch (e) {} return; }
+                    try { SYNC.provideCreds(em, pw); } catch (e) {}
+                    try { document.getElementById('__spPw').value = ''; } catch (e) {}
+                    try { msg.innerText = 'بيدخل…'; } catch (e) {}
+                    setTimeout(function () { try { if (SYNC.flush) SYNC.flush(); } catch (e) {} refresh(); }, 1800);
+                    setTimeout(refresh, 6000);
+                };
+            } catch (e) {}
         }
         function __setLoadingGate(on) {
             try {
@@ -2061,11 +2181,11 @@ function createSyncEngine(cfg) {
                 try { var qs = (typeof sbQueueStats === 'function') ? sbQueueStats() : null; if (qs) { sbP += qs.pending; sbF += qs.failed; if (qs.lastErr) sbErr = qs.lastErr; } } catch (e) {}
                 if (__loadState === 'cache') {
                     __paintLamp('lampFb', 'warn', 'فايرباس: نسخة محفوظة');
-                    if (st.sbSignedOut && sbF === 0) __paintLamp('lampSb', 'warn', 'سوبابيز: مش داخل');
+                    if (st.sbSignedOut && sbF === 0) __paintLamp('lampSb', 'warn', 'سوبابيز: محتاج دخول');
                 else if (sbF > 0) __paintLamp('lampSb', 'bad', 'سوبابيز: ' + sbF + ' فشل');
                     else if (sbP > 0) __paintLamp('lampSb', 'warn', 'سوبابيز: ' + sbP + ' مستني');
                     else __paintLamp('lampSb', 'off', 'سوبابيز: —');
-                    try { var ls = document.getElementById('lampSb'); if (ls) ls.title = (st.sbSignedOut && !sbF && !sbP) ? 'النسخة الاحتياطية: مش داخل بحسابك — التعديلات مستنية لحد ما الدخول ينجح' : (sbF || sbP) ? ('النسخة الاحتياطية: ' + (sbF ? sbF + ' سجل فشل' : '') + (sbF && sbP ? ' و' : '') + (sbP ? sbP + ' مستني' : '') + (sbErr ? ' — آخر خطأ: ' + sbErr : '')) : 'مفيش أي كتابة مستنية في الطابور — اللمبة "—" لأن القراءة نفسها هي اللي مش لايف'; } catch (e) {}
+                    try { var ls = document.getElementById('lampSb'); if (ls) ls.title = (st.sbSignedOut && !sbF && !sbP) ? 'النسخة الاحتياطية واقفة — محتاجة كلمة السر مرة واحدة. دوس على اللمبة واكتبها' : (sbF || sbP) ? ('النسخة الاحتياطية: ' + (sbF ? sbF + ' سجل فشل' : '') + (sbF && sbP ? ' و' : '') + (sbP ? sbP + ' مستني' : '') + (sbErr ? ' — آخر خطأ: ' + sbErr : '')) : 'مفيش أي كتابة مستنية في الطابور — اللمبة "—" لأن القراءة نفسها هي اللي مش لايف'; } catch (e) {}
                     return;
                 }
                 if (__readFailed) {
@@ -2077,11 +2197,11 @@ function createSyncEngine(cfg) {
                 if (fbP > 0) __paintLamp('lampFb', 'bad', 'فايرباس: ' + fbP + ' مستني');
                 else if (!st.fbOnline) __paintLamp('lampFb', 'off', 'فايرباس: أوفلاين');
                 else __paintLamp('lampFb', 'ok', 'فايرباس ✓');
-                if (st.sbSignedOut && sbF === 0) __paintLamp('lampSb', 'warn', 'سوبابيز: مش داخل');
+                if (st.sbSignedOut && sbF === 0) __paintLamp('lampSb', 'warn', 'سوبابيز: محتاج دخول');
                 else if (sbF > 0) __paintLamp('lampSb', 'bad', 'سوبابيز: ' + sbF + ' فشل');
                 else if (sbP > 0) __paintLamp('lampSb', 'warn', 'سوبابيز: ' + sbP + ' مستني');
                 else __paintLamp('lampSb', 'ok', 'سوبابيز ✓');
-                try { var l2 = document.getElementById('lampSb'); if (l2) l2.title = (st.sbSignedOut && !sbF && !sbP) ? 'النسخة الاحتياطية: مش داخل بحسابك — التعديلات مستنية لحد ما الدخول ينجح' : (sbF || sbP) ? ('النسخة الاحتياطية: ' + (sbF ? sbF + ' سجل فشل' : '') + (sbF && sbP ? ' و' : '') + (sbP ? sbP + ' مستني' : '') + (sbErr ? ' — آخر خطأ: ' + sbErr : '')) : 'النسخة الاحتياطية محدّثة'; } catch (e) {}
+                try { var l2 = document.getElementById('lampSb'); if (l2) l2.title = (st.sbSignedOut && !sbF && !sbP) ? 'النسخة الاحتياطية واقفة — محتاجة كلمة السر مرة واحدة. دوس على اللمبة واكتبها' : (sbF || sbP) ? ('النسخة الاحتياطية: ' + (sbF ? sbF + ' سجل فشل' : '') + (sbF && sbP ? ' و' : '') + (sbP ? sbP + ' مستني' : '') + (sbErr ? ' — آخر خطأ: ' + sbErr : '')) : 'النسخة الاحتياطية محدّثة'; } catch (e) {}
             } catch (e) {}
         }
 
