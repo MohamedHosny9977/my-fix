@@ -3654,5 +3654,100 @@ function createSyncEngine(cfg) {
             URL.revokeObjectURL(url);
         }
     </script>
+<script>
+/* v12: زرار "تحميل نسخة كاملة" — قراءة فقط. مفيش أي كتابة ولا مسح ولا تعديل في فايرباس أو سوبابيز.
+   بيقرا نفس بيانات فايرباس اللي الصفحة بتقراها، ويطلعها ملف JSON عادي على الموبايل.
+   سجلات كلمات السر (SYS_PASS / SYS_MASTER_PASS / SYS_WORKER_PASS) مش بتنزل في الملف عمداً. */
+(function () {
+    if (window.__fullBackupInit) return; window.__fullBackupInit = true;
+    var APP_NAME = 'maintenance';
+    var NODES = ['repaired_devices','repaired_logs'];
+    var SECRET_TYPES = { SYS_PASS: 1, SYS_MASTER_PASS: 1, SYS_WORKER_PASS: 1 };
+    var busy = false;
+    function el(id) { return document.getElementById(id); }
+    function setBtn(txt, bg) { var b = el('__fullBackupBtn'); if (!b) return; var t = el('__fullBackupTxt'); if (t) t.innerText = txt; if (bg) b.style.background = bg; }
+    function withTimeout(p, ms) {
+        return new Promise(function (res, rej) {
+            var t = setTimeout(function () { rej(new Error('timeout')); }, ms);
+            Promise.resolve(p).then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+        });
+    }
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    async function readNode(node) {
+        var snap = await withTimeout(database.ref(node).once('value'), 90000);
+        var v = snap.val();
+        if (Array.isArray(v)) { var o = {}; v.forEach(function (x, i) { if (x != null) o[i] = x; }); v = o; }
+        return v || {};
+    }
+    function cacheNode(node) {
+        var o = {};
+        try { if (typeof SYNC !== 'undefined' && SYNC && SYNC.cacheDump) SYNC.cacheDump(node).forEach(function (r) { if (r && r.data != null) o[r.key] = r.data; }); } catch (e) {}
+        return o;
+    }
+    async function run() {
+        if (busy) return; busy = true;
+        setBtn('بيجهز الملف...', '#b45309');
+        try {
+            var out = { meta: { app: APP_NAME, exportedAt: new Date().toISOString(), source: 'firebase', counts: {}, excludedPasswordRecords: 0, note: 'نسخة كاملة للقراءة. سجلات كلمات السر مش داخلة.' }, data: {} };
+            var total = 0;
+            for (var i = 0; i < NODES.length; i++) {
+                var node = NODES[i], raw, from = 'firebase';
+                try { raw = await readNode(node); }
+                catch (e) { raw = cacheNode(node); from = 'device-cache'; out.meta.source = 'device-cache (firebase read failed: ' + String((e && (e.code || e.message)) || e).slice(0, 80) + ')'; }
+                var clean = {}, n = 0;
+                Object.keys(raw).forEach(function (k) {
+                    var r = raw[k];
+                    if (r && typeof r === 'object' && SECRET_TYPES[r.type]) { out.meta.excludedPasswordRecords++; return; }
+                    clean[k] = r; n++;
+                });
+                out.data[node] = clean; out.meta.counts[node] = n; total += n;
+            }
+            if (total === 0) { throw new Error('الملف فاضي — مفيش بيانات اتقرت'); }
+            var blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+            var d = new Date();
+            var name = 'backup_' + APP_NAME + '_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + '.json';
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a'); a.href = url; a.download = name; a.style.display = 'none';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+            window.__lastBackupInfo = { name: name, bytes: blob.size, counts: out.meta.counts, source: out.meta.source, excluded: out.meta.excludedPasswordRecords };
+            var warn = (out.meta.source !== 'firebase');
+            setBtn((warn ? '⚠️ نزل من نسخة الجهاز: ' : '✅ نزل: ') + total + ' سجل', warn ? '#b45309' : '#047857');
+        } catch (e) {
+            setBtn('❌ فشل التحميل: ' + String((e && (e.code || e.message)) || e).slice(0, 60), '#b91c1c');
+        }
+        busy = false;
+        setTimeout(function () { setBtn('⬇️ تحميل نسخة كاملة', 'rgba(255,255,255,0.12)'); }, 12000);
+    }
+    function mount() {
+        if (el('__fullBackupBtn')) return true;
+        var wrap = el('__lamps');
+        var b = document.createElement('button');
+        b.type = 'button'; b.id = '__fullBackupBtn';
+        b.innerHTML = '<span id="__fullBackupTxt">⬇️ تحميل نسخة كاملة</span>';
+        b.style.cssText = 'display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.18);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:900;font-family:Tajawal,sans-serif;color:#fff;white-space:nowrap;cursor:pointer';
+        b.onclick = function () { run(); };
+        if (wrap) { wrap.appendChild(b); return true; }
+        return false;
+    }
+    var tries = 0;
+    var iv = setInterval(function () {
+        tries++;
+        var ok = false; try { ok = mount(); } catch (e) {}
+        if (ok) { clearInterval(iv); return; }
+        if (tries >= 40) {   /* مفيش لمبات: زرار عايم صغير بدل ما يختفي */
+            clearInterval(iv);
+            try {
+                var b = document.createElement('button'); b.type = 'button'; b.id = '__fullBackupBtn';
+                b.innerHTML = '<span id="__fullBackupTxt">⬇️ تحميل نسخة كاملة</span>';
+                b.style.cssText = 'position:fixed;bottom:8px;left:8px;z-index:9999;background:#0f172a;border:1px solid #475569;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:900;font-family:Tajawal,sans-serif;color:#fff;cursor:pointer';
+                b.onclick = function () { run(); };
+                document.body.appendChild(b);
+            } catch (e) {}
+        }
+    }, 1000);
+    window.__fullBackupRun = run;
+})();
+</script>
 </body>
 </html>
