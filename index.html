@@ -698,6 +698,12 @@
             try { return JSON.parse(localStorage.getItem(SB_QUEUE_KEY) || '[]'); } catch (e) { return []; }
         }
 
+        function sbQueueStats() {
+            var q = sbQueueLoad(), pending = 0, failed = 0, lastErr = null;
+            for (var i = 0; i < q.length; i++) { var it = q[i]; if (!it) continue; if (it.failed) failed++; else pending++; if (it.err) lastErr = it.err; }
+            return { pending: pending, failed: failed, lastErr: lastErr };
+        }
+
         function sbQueueSave(q) {
             try { localStorage.setItem(SB_QUEUE_KEY, JSON.stringify(q.slice(-500))); } catch (e) {}
         }
@@ -713,7 +719,7 @@
         async function sbSend(rows) {
             for (const r of rows) {
                 try {
-                    const res = await sb.from(r.table).upsert({ key: r.key, data: r.data }, { onConflict: 'key' });
+                    const res = await sb.from(r.table).insert({ key: r.key, data: r.data });
                     if (res.error) {
                         console.warn('Supabase mirror:', res.error.message);
                         sbEnqueue(r.table, r.key, r.data);
@@ -730,35 +736,31 @@
             if (!q.length) return;
             const remaining = [];
             for (const item of q) {
-                try {
-                    const res = await sb.from(item.table).upsert({ key: item.key, data: item.data }, { onConflict: 'key' });
-                    if (res.error) remaining.push(item);
-                } catch (e) { remaining.push(item); }
+                if (!item) continue;
+                if (item.failed) { remaining.push(item); continue; }   /* v7: فشل دائم — بيتعرض، مش بيلف */
+                let res = null;
+                try { res = await sb.from(item.table).insert({ key: item.key, data: item.data }); }
+                catch (e) { res = { error: { code: 'exception', message: String((e && e.message) || e) } }; }
+                if (!res || !res.error) continue;                                        /* وصل */
+                const err = res.error;
+                if (String(err.code) === '23505' || Number(err.status) === 409) continue; /* مكرر = موجود */
+                const st = Number(err.status || 0), cd = String(err.code || 'unknown');
+                const permanent = (st === 400 || st === 401 || st === 403 || st === 404 || st === 413 || st === 422 || cd === '42501' || cd === '42P01' || cd === '42703' || cd === '23502' || cd === '23514');
+                item.tries = (item.tries || 0) + 1;
+                item.err = cd + (st ? ' / HTTP ' + st : '') + (err.message ? ' — ' + String(err.message).slice(0, 140) : '');
+                if (permanent || item.tries >= 6) item.failed = true;
+                remaining.push(item);
             }
             sbQueueSave(remaining);
+            try { syncRepaint(); } catch (e) {}
         }
         setInterval(() => { sbFlushQueue(); }, 60000);
 
         // ===== مطابقة أول مرة: أي سجل في فايرباس ومش في Supabase يترفع =====
         let sbReconciled = false;
         async function sbReconcileOnce() {
-            if (sbReconciled) return;
+            /* v7: المطابقة كانت بتقرأ الجدول كله بمفتاح anon. مفيش قراءة من المتصفح على الميرور خلاص. */
             sbReconciled = true;
-            try {
-                const [devRes, logRes] = await Promise.all([
-                    sb.from('repaired_devices').select('key'),
-                    sb.from('repaired_logs').select('key')
-                ]);
-                if (devRes.error || logRes.error) { sbReconciled = false; return; }
-                const devKeys = new Set((devRes.data || []).map(r => r.key));
-                const logKeys = new Set((logRes.data || []).map(r => r.key));
-                const rows = [];
-                repairedDevices.forEach(d => { if (d && d._key && !devKeys.has(d._key)) rows.push({ table: 'repaired_devices', key: d._key, data: sbCleanLocal(d) }); });
-                repairedLogs.forEach(l => { if (l && l._key && !logKeys.has(l._key)) rows.push({ table: 'repaired_logs', key: l._key, data: sbCleanLocal(l) }); });
-                for (let i = 0; i < rows.length; i += 50) {
-                    await sbSend(rows.slice(i, i + 50));
-                }
-            } catch (e) { sbReconciled = false; console.warn('Supabase reconcile:', e); }
         }
 
         const DEVICES_PATH = 'repaired_devices';
@@ -772,7 +774,7 @@
             nodes: [{ path: DEVICES_PATH, table: 'repaired_devices' }, { path: LOGS_PATH, table: 'repaired_logs' }],
             database: database,
             getRef: function (p) { return database.ref(p); },
-            getCreds: function () { return { email: localStorage.getItem('repaired_email_save'), password: localStorage.getItem('repaired_pass_save') }; },
+            getCreds: function () { return { email: localStorage.getItem('repaired_email_save'), password: null }; },   /* v7: مفيش باسورد محفوظ */
             getRows: function (node) { return (node === DEVICES_PATH) ? repairedDevices : repairedLogs; },
             applyBulk: function (node, rows) {
                 var arr = rows.filter(function (r) { return r && !r.deleted; });
@@ -798,9 +800,9 @@
             onStatus: function (s, msg) {
                 var color = (s === 'online') ? 'green' : (s === 'emergency' ? 'orange' : 'red');
                 var text = msg || (s === 'online' ? 'متصل ومحفوظ أونلاين ✅' : (s === 'offline' ? 'أوفلاين — شغل محلي 💾' : 'جاري المزامنة...'));
-                try { updateSyncStatus(color, text); } catch (e) {}
+                try { syncRepaint(); } catch (e) {}
             },
-            onReadError: function () { try { activateSupabaseFallback(); } catch (e) {} }
+            onReadError: function (err) { __readFailed = true; try { __onReadError(err); } catch (e) {} }
         }); } catch (e) { console.warn('SYNC init failed', e); return { start: function(){}, flush: function(){}, reconcile: function(){}, emergencyLoad: function(){}, provideCreds: function(){}, signOut: function(){}, state: function(){ return {}; }, cacheDump: function(){ return []; }, write: function(){}, remove: function(){} }; } })();
 
         // المحرك الجديد بقى هو المسؤول عن المزامنة (الميرور القديم والطابور اتوقفوا)
@@ -987,19 +989,14 @@
 
         window.onload = () => {
             addPartRow('add');
+            /* v7: الجلسة محفوظة من فايرباس نفسه — مفيش باسورد مخزّن ومفيش دخول تلقائي بيه */
+            try { localStorage.removeItem('repaired_pass_save'); } catch (e) {}
             const savedE = localStorage.getItem('repaired_email_save');
-            const savedP = localStorage.getItem('repaired_pass_save');
-            if (savedE && savedP) {
-                document.getElementById('emailInput').value = savedE;
-                document.getElementById('passInput').value = savedP;
-                loginWithFirebase();
-            } else {
-                auth.onAuthStateChanged((user) => {
-                    if (user) showApp();
-                    else unlockLoginUI();
-                });
-                setTimeout(() => unlockLoginUI(), 1800);
-            }
+            if (savedE && document.getElementById('emailInput')) document.getElementById('emailInput').value = savedE;
+            auth.onAuthStateChanged((user) => {
+                if (user) showApp();
+                else unlockLoginUI();
+            });
             document.getElementById('passInput').addEventListener('keypress', (e) => {
                 if (e.key === 'Enter') loginWithFirebase();
             });
@@ -1097,6 +1094,28 @@ function createSyncEngine(cfg) {
     }
     function saveOut(op) { idbPut(ST_OUT, op); }
     function dropOut(op) { outbox = outbox.filter(function (o) { return o.id !== op.id; }); idbDel(ST_OUT, op.id); }
+    /* ===== v4: مؤشر صادق ===== */
+    function unsyncedCount() { var n = 0; for (var i = 0; i < outbox.length; i++) { if (outbox[i] && !outbox[i].fb) n++; } return n; }
+    function mirrorStats() {
+        var pending = 0, failed = 0, lastErr = null;
+        for (var i = 0; i < outbox.length; i++) {
+            var o = outbox[i]; if (!o) continue;
+            if (o.sb) continue;
+            if (o.sbFailed) { failed++; if (o.sbErr) lastErr = o.sbErr; }
+            else { pending++; if (o.sbErr) lastErr = o.sbErr; }
+        }
+        return { pending: pending, failed: failed, lastErr: lastErr || lastSbError || null };
+    }
+    function refreshStatus() {
+        var n = unsyncedCount();
+        if (n > 0) { setStatus('pending', 'فيه تعديلات مستنية المزامنة (' + n + ')'); }
+        else { setStatus(fbOnline ? 'online' : 'offline', fbOnline ? '' : 'أوفلاين — شغل محلي'); }
+        try {
+            var m = mirrorStats();
+            if (m.pending || m.failed) warn('mirror: ' + m.pending + ' pending, ' + m.failed + ' failed' + (m.lastErr ? ' — last error: ' + m.lastErr : ''));
+        } catch (e) {}
+        /* الرسمة بتحصل جوه setStatus → cfg.onStatus → syncRepaint، فالفشل بيبان على طول */
+    }
 
     /* ---------------- helpers ---------------- */
     function log() { try { console.log.apply(console, ['[sync]'].concat([].slice.call(arguments))); } catch (e) {} }
@@ -1136,76 +1155,120 @@ function createSyncEngine(cfg) {
         } catch (e) { warn('supabase init', e); }
     }
     function creds() { try { return cfg.getCreds ? cfg.getCreds() : null; } catch (e) { return null; } }
-    function provideCreds(email, password) { if (!email || !password) return; memCreds = { email: email, password: password }; sbReady = false; }
+    var sbSignedOut = false;   /* v8: مفيش جلسة سوبابيز — النسخة الاحتياطية مستنية الدخول */
+    function provideCreds(email, password) {
+        if (!email || !password) return;
+        memCreds = { email: email, password: password };
+        sbReady = false;
+        try { sbSignIn(email, password); } catch (e) {}
+    }
+    async function sbSignIn(email, password) {
+        /* v8: الصفحة بتدخل سوبابيز بنفس بريد وباسورد فايرباس اللي المستخدم كتبهم — الجلسة في الذاكرة ومحفوظة للمتصفح */
+        if (!sb || !email || !password) return false;
+        try {
+            var r = await sb.auth.signInWithPassword({ email: email, password: password });
+            if (r && r.error) {
+                sbSignedOut = true; sbReady = false;
+                lastSbError = __sbErrText({ code: (r.error.code || r.error.status || 'auth'), status: Number(r.error.status) || 0, message: r.error.message || '' });
+                try { refreshStatus(); } catch (e) {}
+                return false;
+            }
+            sbSignedOut = false; sbReady = true;
+            try { refreshStatus(); } catch (e) {}
+            try { flush(); } catch (e) {}
+            return true;
+        } catch (e) {
+            sbSignedOut = true; sbReady = false;
+            try { refreshStatus(); } catch (e2) {}
+            return false;
+        }
+    }
     async function sbAuth() {
         if (!sb) return false;
-        if (sbReady) return true;
-        // 1) جلسة Supabase محفوظة (supabase-js بيحفظها بنفسه) — من غير أي باسورد
-        try {
-            var gs = await sb.auth.getSession();
-            var sess = gs && gs.data && gs.data.session;
-            if (sess && sess.access_token) { sbReady = true; return true; }
-        } catch (e) {}
-        // 2) بيانات الدخول اللي اتقدمت في الذاكرة وقت تسجيل الدخول
-        var c = memCreds || creds();
-        if (!c || !c.email || !c.password) return false;
-        try {
-            var r = await sb.auth.signInWithPassword({ email: c.email, password: c.password });
-            if (r.error) { warn('sb auth', r.error.message); return false; }
-            sbReady = true; return true;
-        } catch (e) { warn('sb auth', e); return false; }
+        try { var __s = await sb.auth.getSession(); if (__s && __s.data && __s.data.session) { sbReady = true; sbSignedOut = false; return true; } } catch (e) {}
+        if (memCreds) return await sbSignIn(memCreds.email, memCreds.password);
+        sbSignedOut = true;
+        return false;
+    }
+    /* ===== v7: النسخة الاحتياطية للكتابة بس. مفيش أي قراءة (SELECT) من المتصفح على جدول الميرور. ===== */
+    var MIRROR_READ = false;   /* مقفولة عن قصد: مفتاح anon في الصفحة، وفتح القراءة بيه بيكشف النسخة كلها */
+    var lastSbError = null;    /* آخر خطأ حقيقي من سوبابيز، بيظهر في اللمبة والتلميح */
+
+    function __sbErrInfo(res) {
+        var out = { code: 'unknown', status: 0, message: 'خطأ غير معروف' };
+        if (res === false) { out.code = 'timeout'; out.message = 'مفيش رد من سوبابيز في الوقت المسموح'; return out; }
+        if (!res) return out;
+        var e = res.error || res;
+        out.status = Number(e.status || res.status || 0) || 0;
+        out.code = String(e.code || e.status || 'unknown');
+        out.message = String(e.message || e.details || e.hint || 'خطأ غير معروف');
+        return out;
+    }
+    function __sbErrText(info) {
+        if (!info) return '';
+        var s = info.code + (info.status ? ' / HTTP ' + info.status : '');
+        return info.message ? (s + ' — ' + String(info.message).slice(0, 140)) : s;
+    }
+    /* الأخطاء اللي مفيش فايدة من إعادة المحاولة عليها: صلاحيات أو بيانات مرفوضة */
+    function __sbPermanent(info) {
+        if (!info) return false;
+        var st = info.status;
+        if (st === 400 || st === 401 || st === 403 || st === 404 || st === 413 || st === 422) return true;
+        var c = String(info.code);
+        if (c === '42501' || c === '42P01' || c === '42703' || c === '23502' || c === '23514') return true;
+        return false;
     }
     async function sbUpsert(table, key, data) {
-        if (!sb) return false;
-        if (!sbReady) { if (!(await sbAuth())) return false; }
+        if (!sb) return { ok: false, error: { code: 'no_client', status: 0, message: 'سوبابيز مش محمّل' } };
+        if (!sbReady) { if (!(await sbAuth())) return { ok: false, error: { code: 'no_auth', status: 0, message: 'مفيش جلسة سوبابيز' } }; }
         try {
             var res = await withTimeout(sb.from(table).upsert({ key: String(key), data: data, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 6000);
-            if (res === false) { warn('sb upsert timeout'); return false; }
-            if (res.error) { warn('sb upsert', res.error.message); return false; }
-            return true;
-        } catch (e) { warn('sb upsert', e); return false; }
+            if (res === false) { var ti = { code: 'timeout', status: 0, message: 'مفيش رد من سوبابيز في 6 ثواني' }; lastSbError = __sbErrText(ti); return { ok: false, error: ti }; }
+            if (res && res.error) {
+                /* التكرار مش خطأ: السجل موجود بالفعل في النسخة */
+                if (String(res.error.code) === '23505' || Number(res.error.status) === 409) return { ok: true, dup: true };
+                var info = __sbErrInfo(res);
+                lastSbError = __sbErrText(info);
+                return { ok: false, error: info };
+            }
+            return { ok: true };
+        } catch (e) {
+            var ci = { code: 'exception', status: 0, message: String((e && e.message) || e).slice(0, 140) };
+            lastSbError = __sbErrText(ci);
+            return { ok: false, error: ci };
+        }
     }
     async function sbUpsertMany(table, rows) {
-        if (!sb || !rows.length) return true;
-        if (!sbReady) { if (!(await sbAuth())) return false; }
+        if (!sb || !rows.length) return { ok: true };
+        if (!sbReady) { if (!(await sbAuth())) return { ok: false, error: { code: 'no_auth', status: 0, message: 'مفيش جلسة سوبابيز' } }; }
         try {
             var payload = rows.map(function (r) { return { key: String(r.key), data: r.data, updated_at: new Date().toISOString() }; });
             var res = await withTimeout(sb.from(table).upsert(payload, { onConflict: 'key' }), 15000);
-            if (res === false) { warn('sb bulk timeout'); return false; }
-            if (res.error) { warn('sb bulk upsert', res.error.message); return false; }
-            return true;
-        } catch (e) { warn('sb bulk upsert', e); return false; }
+            if (res === false) { var t2 = { code: 'timeout', status: 0, message: 'مفيش رد من سوبابيز في 15 ثانية' }; lastSbError = __sbErrText(t2); return { ok: false, error: t2 }; }
+            if (res && res.error) {
+                if (String(res.error.code) === '23505' || Number(res.error.status) === 409) return { ok: true, dup: true };
+                var i2 = __sbErrInfo(res);
+                lastSbError = __sbErrText(i2);
+                return { ok: false, error: i2 };
+            }
+            return { ok: true };
+        } catch (e) {
+            var c2 = { code: 'exception', status: 0, message: String((e && e.message) || e).slice(0, 140) };
+            lastSbError = __sbErrText(c2);
+            return { ok: false, error: c2 };
+        }
     }
     async function sbDelete(table, key) {
-        if (!sb) return false;
-        if (!sbReady) { if (!(await sbAuth())) return false; }
-        try {
-            var res = await withTimeout(sb.from(table).delete().eq('key', String(key)), 6000);
-            if (res === false) { warn('sb delete timeout'); return false; }
-            if (res.error) { warn('sb delete', res.error.message); return false; }
-            return true;
-        } catch (e) { warn('sb delete', e); return false; }
+        /* v5: النسخة الاحتياطية append-only — الحذف بيترفع كسجل شاهد، مش DELETE */
+        return { ok: false, error: { code: 'not_allowed', status: 0, message: 'الحذف مش مسموح على الميرور' } };
     }
     async function sbSelect(table) {
-        if (!sb) return null;
-        if (!sbReady) { if (!(await sbAuth())) return null; }
-        try {
-            var res = await withTimeout(sb.from(table).select('key,updated_at,data'), 10000);
-            if (res === false) { warn('sb select timeout'); return null; }
-            if (res.error) { warn('sb select', res.error.message); return null; }
-            return res.data || [];
-        } catch (e) { warn('sb select', e); return null; }
+        if (!MIRROR_READ) return null;
+        return null;
     }
-
     async function sbSelectKey(table, key) {
-        if (!sb) return null;
-        if (!sbReady) { if (!(await sbAuth())) return null; }
-        try {
-            var res = await withTimeout(sb.from(table).select('key,updated_at,data').eq('key', String(key)), 6000);
-            if (res === false || res.error) return null;
-            var rows = res.data || [];
-            return rows.length ? rows[0] : null;
-        } catch (e) { return null; }
+        if (!MIRROR_READ) return null;
+        return null;
     }
 
     /* ---------------- Firebase ---------------- */
@@ -1292,37 +1355,42 @@ function createSyncEngine(cfg) {
         retryTimer = setTimeout(function () { retryTimer = null; retryDelay = Math.min(retryDelay * 2, 120000); flush(); }, retryDelay);
     }
     async function pushOp(op) {
-        // لو العملية قديمة (اتأجلت بسبب انقطاع) نتأكد إن مفيش نسخة أحدث في السيرفر
-        if (op.op === 'set' && (Date.now() - op.ts) > 5000) {
-            var remote = await sbSelectKey(op.table, op.key);
-            if (remote) {
-                var rTs = Date.parse(remote.updated_at || 0) || 0;
-                if (rTs > op.ts + 1000) {
-                    var keep = Object.assign({}, remote.data || {});
-                    putCache(op.node, op.key, keep);
-                    if (cfg.applyRecord) { try { cfg.applyRecord(op.node, op.key, keep); } catch (e) {} }
-                    await fbSet(op.node, op.key, keep);
-                    dropOut(op);
-                    log('conflict: remote newer, adopted', op.key);
-                    return;
-                }
-            }
-        }
-        // فايرباس و Supabase بالتوازي (عشان لو واحد واقف ما يعطّلش التاني)
+        /* v7: مفيش قراءة من الميرور قبل الكتابة. التكرار (duplicate) بيتم التعامل معاه كنجاح من رد الكتابة نفسه. */
         var tasks = [];
         if (!op.fb) {
             tasks.push((op.op === 'del' ? fbRemove(op.node, op.key) : fbSet(op.node, op.key, op.data)).then(function (okFb) {
                 if (okFb) { op.fb = true; saveOut(op); }
             }));
         }
-        if (!op.sb) {
-            tasks.push((op.op === 'del' ? sbDelete(op.table, op.key) : sbUpsert(op.table, op.key, op.data)).then(function (okSb) {
-                if (okSb) { op.sb = true; saveOut(op); }
+        if (!op.sb && !op.sbFailed) {
+            var sbTask = (op.op === 'del')
+                ? sbUpsert(op.table, 'del|' + op.key, { deleted: true, key: String(op.key), deletedAt: Date.now() })
+                : sbUpsert(op.table, op.key, op.data);
+            tasks.push(sbTask.then(function (res) {
+                if (res && res.ok) { op.sb = true; op.sbErr = null; op.sbCode = null; op.sbTries = 0; saveOut(op); return; }
+                var info = (res && res.error) || { code: 'unknown', status: 0, message: 'خطأ غير معروف' };
+                /* v8: مفيش جلسة سوبابيز = النسخة مستنية الدخول، مش بيانات ضايعة ولا فشل دائم */
+                if (!sbReady || String(info.code) === 'no_auth') {
+                    op.sbTries = 0; op.sbErr = 'النسخة الاحتياطية مستنية الدخول بحسابك'; op.sbCode = 'no_auth';
+                    sbSignedOut = true; saveOut(op);
+                    try { refreshStatus(); } catch (e) {}
+                    return;
+                }
+                op.sbTries = (op.sbTries || 0) + 1;
+                op.sbErr = __sbErrText(info);
+                op.sbCode = info.code;
+                op.sbPerm = __sbDataErr(info);
+                op.sbStatus = info.status;
+                /* v7: العملية اللي بتفشل لسبب دائم (صلاحيات/بيانات مرفوضة) بتتعلّم فاشلة وبتتعرض، مش بتلف للأبد */
+                if (__sbPermanent(info) || op.sbTries >= 6) op.sbFailed = true;
+                saveOut(op);
+                refreshStatus();
             }));
         }
         if (tasks.length) { try { await Promise.all(tasks); } catch (e) { warn('pushOp', e); } }
-        if (op.fb && op.sb) { dropOut(op); retryDelay = 10000; }
-        else { setStatus('pending', 'فيه تعديلات مستنية المزامنة'); scheduleRetry(); }
+        if (op.fb && op.sb) { dropOut(op); retryDelay = 10000; refreshStatus(); }
+        else if (op.fb && op.sbFailed) { refreshStatus(); }   /* v7: فشل دائم — بيفضل في الطابور ومعروض، مش بيتشال ولا بيلف */
+        else { refreshStatus(); scheduleRetry(); }
     }
 
     /* ---------------- flush ---------------- */
@@ -1331,11 +1399,21 @@ function createSyncEngine(cfg) {
         flushing = true;
         try {
             var ops = outbox.slice();
-            for (var i = 0; i < ops.length; i++) await pushOp(ops[i]);
-            if (!outbox.length) { setStatus(fbOnline ? 'online' : 'offline', fbOnline ? '' : 'أوفلاين — شغل محلي'); retryDelay = 10000; }
+            var actionable = 0;
+            for (var i = 0; i < ops.length; i++) {
+                var o = ops[i];
+                if (!o) continue;
+                if (o.sbFailed && o.fb) continue;   /* فشل دائم: بيتعرض، مش بيلف */
+                actionable++;
+                await pushOp(o);
+            }
+            refreshStatus();
+            if (!actionable && !outbox.length) { retryDelay = 10000; }
         } catch (e) { warn('flush', e); } finally {
             flushing = false;
-            if (outbox.length) scheduleRetry();
+            var more = false;
+            for (var j = 0; j < outbox.length; j++) { var q = outbox[j]; if (q && !(q.sbFailed && q.fb)) { more = true; break; } }
+            if (more) scheduleRetry();
         }
     }
 
@@ -1404,25 +1482,19 @@ function createSyncEngine(cfg) {
                 }
                 if (toSb.length || toFb.length) log('reconcile', node, 'toSb', toSb.length, 'toFb', toFb.length);
             }
-            setStatus(fbOnline ? 'online' : 'offline', '');
+            refreshStatus();
         } catch (e) { warn('reconcile', e); } finally { reconciling = false; }
     }
 
     /* ---------------- emergency (Firebase down → read from Supabase) ---------------- */
     async function sbSelectSince(table, sinceIso) {
-        if (!sb) return null;
-        if (!sbReady) { if (!(await sbAuth())) return null; }
-        try {
-            var q = sb.from(table).select('key,updated_at,data');
-            if (sinceIso && q.gt) q = q.gt('updated_at', sinceIso);
-            var res = await withTimeout(q, 10000);
-            if (res === false || !res || res.error) return null;
-            return res.data || [];
-        } catch (e) { return null; }
+        if (!MIRROR_READ) return null;
+        return null;
     }
-    // وضع الطوارئ: قراءة من Supabase — أول مرة الجدول، وبعد كده السجلات اللي اتغيرت بس
+
     async function emergencyLoad() {
         try {
+            var __applied = 0;
             for (var n = 0; n < cfg.nodes.length; n++) {
                 var node = cfg.nodes[n].path, table = cfg.nodes[n].table;
                 var since = emgLastTs[table];
@@ -1435,10 +1507,12 @@ function createSyncEngine(cfg) {
                     putCache(node, rec._key, Object.assign({}, rec));
                     if (cfg.applyRecord) { try { cfg.applyRecord(node, rec._key, rec); } catch (e) {} }
                     if (r.updated_at && r.updated_at > maxTs) maxTs = r.updated_at;
+                    __applied++;
                 });
                 emgLastTs[table] = maxTs;
             }
-            setStatus('emergency', 'وضع الطوارئ: قراءة من النسخة الاحتياطية');
+            /* v7: منغيّرش الحالة لو مفيش حاجة اتقرأت فعلاً — كانت بتعلن وضع الطوارئ وهي مش قارية حاجة */
+            if (__applied > 0) setStatus('emergency', 'وضع الطوارئ: قراءة من النسخة الاحتياطية');
         } catch (e) { warn('emergency', e); }
     }
     function startEmergency() {
@@ -1491,7 +1565,7 @@ function createSyncEngine(cfg) {
                 if (!on) { setStatus('offline', 'أوفلاين — شغل محلي'); setTimeout(function () { if (!fbOnline) startEmergency(); }, 6000); }
                 else {
                     stopEmergency();
-                    setStatus('online', '');
+                    refreshStatus();
                     flush().then(function () { return reconcile(); });
                 }
             });
@@ -1528,6 +1602,31 @@ function createSyncEngine(cfg) {
         };
     }
 
+    /* ---- استرجاع لمرة واحدة: عمليات اتسجلت فاشلة بسبب خطأ المسار القديم (42501) ---- */
+    function __sbDataErr(info) {
+        var c = String((info && (info.code || info.status)) || '');
+        if (!c) return false;
+        if (/^23/.test(c)) return true;      /* قيد/تكامل بيانات */
+        if (/^22/.test(c)) return true;      /* خطأ في شكل البيانات */
+        if (c === '42703' || c === '42P01' || c === 'PGRST204') return true;  /* عمود/جدول غير موجود */
+        return false;
+    }
+    function __recoverOnce() {
+        var KEY = 'sync_recover_v7_' + APP;
+        try { if (localStorage.getItem(KEY) === '1') return 0; } catch (e) { return 0; }
+        var n = 0;
+        for (var i = 0; i < outbox.length; i++) {
+            var o = outbox[i];
+            if (!o || !o.sbFailed) continue;
+            if (o.sbPerm) continue;          /* فيه خطأ بيانات دائم مسجّل: ما نلمسوش */
+            o.sbFailed = false; o.sbErr = null; o.sbCode = null; o.sbTries = 0;
+            o.sbRecovered = true;
+            saveOut(o); n++;
+        }
+        try { localStorage.setItem(KEY, '1'); } catch (e) {}
+        return n;
+    }
+
     /* ---------------- public ---------------- */
     return {
         start: async function () {
@@ -1535,6 +1634,7 @@ function createSyncEngine(cfg) {
             idb = await openIDB();
             var ops = await idbAll(ST_OUT);
             outbox = ops || [];
+            __recoverOnce();
             await hydrate();
             sbInit();
             await sbAuth();
@@ -1545,9 +1645,10 @@ function createSyncEngine(cfg) {
             reconcile();
             setInterval(function () { flush(); }, 60000);
             setInterval(function () { reconcile(); }, RECONCILE_MS);
-            setStatus('online', '');
+            refreshStatus();
         },
         flush: flush,
+        recoverOnce: __recoverOnce,
         provideCreds: provideCreds,
         signOut: async function () {
             try { if (sb) await sb.auth.signOut(); } catch (e) {}
@@ -1561,7 +1662,8 @@ function createSyncEngine(cfg) {
         remove: function (node, key) { onRemove(node, node + '/' + key, String(key)); },
         state: function () {
             return { status: status, fbOnline: fbOnline, emergency: emergency, sbReady: sbReady,
-                     outbox: outbox.map(function (o) { return { node: o.node, key: o.key, op: o.op, fb: o.fb, sb: o.sb }; }),
+                     outbox: outbox.map(function (o) { return { node: o.node, key: o.key, op: o.op, fb: o.fb, sb: o.sb, sbFailed: !!o.sbFailed, sbPerm: !!o.sbPerm, sbErr: o.sbErr || null, sbCode: o.sbCode || null, sbTries: o.sbTries || 0 }; }),
+                     mirror: mirrorStats(), sbSignedOut: !!sbSignedOut, sbLastError: lastSbError,
                      cacheSize: Object.keys(cache).length, idb: !!idb, lastError: lastError };
         },
         cacheDump: function (node) { return Object.keys(cache).filter(function (k) { return cache[k].node === node && !cache[k].deleted; }).map(function (k) { return cache[k]; }); }
@@ -1569,6 +1671,36 @@ function createSyncEngine(cfg) {
 }
 
 
+        /* v8: تثبيت الجلسة مش شرط للدخول — لو المتصفح رافض التخزين، بنكمل بـ NONE */
+        async function __bestPersistence() {
+            try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); return 'LOCAL'; } catch (e1) {
+                try { await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION); return 'SESSION'; } catch (e2) {
+                    try { await auth.setPersistence(firebase.auth.Auth.Persistence.NONE); return 'NONE'; } catch (e3) { return 'FAILED'; }
+                }
+            }
+        }
+        function __loginErrText(error) {
+            var code = String((error && error.code) || 'unknown');
+            var m = String((error && error.message) || '');
+            switch (code) {
+                case 'auth/wrong-password':
+                case 'auth/invalid-credential':
+                case 'auth/invalid-login-credentials':
+                case 'auth/user-not-found':
+                    return '❌ البريد أو كلمة المرور غير صحيحة (' + code + ')';
+                case 'auth/invalid-email': return '❌ صيغة البريد غير صحيحة (' + code + ')';
+                case 'auth/missing-password': return '❌ اكتب كلمة المرور (' + code + ')';
+                case 'auth/too-many-requests': return '⛔ محاولات كتير — استنى شوية (' + code + ')';
+                case 'auth/network-request-failed':
+                case 'auth/timeout':
+                case 'auth/internal-error': return '📶 مفيش اتصال بفايرباس (' + code + ')';
+                case 'auth/operation-not-allowed': return '⚙️ الدخول بالبريد مش مفعّل في المشروع (' + code + ')';
+                case 'auth/user-disabled': return '🚫 الحساب متوقف (' + code + ')';
+                case 'auth/web-storage-unsupported':
+                case 'auth/cookies-not-enabled': return '🍪 المتصفح مانع التخزين (' + code + ')';
+                default: return '⚠️ فشل الدخول: ' + code + (m ? ' — ' + m.slice(0, 120) : '');
+            }
+        }
         async function loginWithFirebase() {
             const email = document.getElementById('emailInput').value.trim();
             const pass = document.getElementById('passInput').value;
@@ -1586,26 +1718,35 @@ function createSyncEngine(cfg) {
             btn.innerText = "جاري التحميل...";
             btn.disabled = true;
 
+            var __persist = 'unknown';
+            try { __persist = await __bestPersistence(); } catch (e) { __persist = 'FAILED'; }
             try {
-                await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
                 await auth.signInWithEmailAndPassword(email, pass);
-                sbEnsureAuth(email, pass);
-                localStorage.setItem('repaired_email_save', email);
-                localStorage.setItem('repaired_pass_save', pass);
-                showApp();
             } catch (error) {
-                const netErr = error && (error.code === 'auth/network-request-failed' || error.code === 'auth/internal-error' || error.code === 'auth/timeout');
-                if (netErr && confirm('فايرباس غير متاح حاليًا ⚠️\nهل تريد فتح وضع الطوارئ للقراءة من النسخة الاحتياطية؟')) {
-                    sbEnsureAuth(email, pass);
-                    showApp();
-                    activateSupabaseFallback();
+                var __code = String((error && error.code) || 'unknown');
+                if (__code === 'auth/web-storage-unsupported' || __code === 'auth/cookies-not-enabled') {
+                    try { await auth.setPersistence(firebase.auth.Auth.Persistence.NONE); await auth.signInWithEmailAndPassword(email, pass); __code = 'ok'; }
+                    catch (e2) { error = e2; __code = String((e2 && e2.code) || 'unknown'); }
+                }
+                if (__code !== 'ok') {
+                    const netErr = (__code === 'auth/network-request-failed' || __code === 'auth/internal-error' || __code === 'auth/timeout');
+                    if (netErr && confirm('فايرباس غير متاح حاليًا ⚠️\nهل تريد فتح وضع الطوارئ للقراءة من النسخة الاحتياطية؟')) {
+                        try { sbEnsureAuth(email, pass); } catch (e) {}
+                        showApp();
+                        activateSupabaseFallback();
+                        return;
+                    }
+                    msg.innerText = __loginErrText(error);
+                    msg.className = "text-xs text-red-500 mb-4 font-bold";
+                    btn.innerText = "دخول 🚀";
+                    btn.disabled = false;
                     return;
                 }
-                msg.innerText = "❌ البريد الإلكتروني أو كلمة المرور غير صحيحة!";
-                msg.className = "text-xs text-red-500 mb-4 font-bold";
-                btn.innerText = "دخول 🚀";
-                btn.disabled = false;
             }
+            try { sbEnsureAuth(email, pass); } catch (e) {}
+            try { localStorage.setItem('repaired_email_save', email); } catch (e) {}
+            try { localStorage.removeItem('repaired_pass_save'); } catch (e) {}
+            showApp();
         }
 
         function logoutUser() {
@@ -1636,6 +1777,7 @@ function createSyncEngine(cfg) {
                 repairedLogs = [];
             }
 
+            __dataLoaded = false; __pendingNodes = 2; __startLoadGate(); __setLoadState('loading');
             renderAll();
             updateSyncStatus('orange', 'جاري المزامنة...');
             setTimeout(() => { sbFlushQueue(); sbReconcileOnce(); }, 20000);
@@ -1719,7 +1861,8 @@ function createSyncEngine(cfg) {
                 persistAndRender();
             });
 
-            logRef.once('value', () => { isInitialLogsLoad = false; });
+            logRef.once('value', () => { isInitialLogsLoad = false; __nodeLoaded(); });
+            devRef.once('value', () => { __nodeLoaded(); });
 
             devRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
             logRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
@@ -1727,17 +1870,19 @@ function createSyncEngine(cfg) {
             database.ref('.info/connected').on('value', (snap) => {
                 if (snap.val() === true) {
                     firebaseConnected = true;
-                    updateSyncStatus('green', 'متصل ومحفوظ أونلاين ✅');
+                    syncRepaint();
                 } else {
                     firebaseConnected = false;
-                    updateSyncStatus('red', 'غير متصل 🔒');
+                    syncRepaint();
                     scheduleSupabaseFallback();
                 }
             });
         }
 
         function persistAndRender() {
+            if (!__dataLoaded) { renderAll(); return; }
             localStorage.setItem(LOCAL_DEVICES_KEY, JSON.stringify(repairedDevices));
+            try { localStorage.setItem('repaired_cache_ts', String(Date.now())); } catch (e) {}
             localStorage.setItem(LOCAL_LOGS_KEY, JSON.stringify(repairedLogs));
             renderAll();
         }
@@ -1772,12 +1917,182 @@ function createSyncEngine(cfg) {
             __refreshing = false;
         }
 
+
+        /* ===== v4: بوابتان — تحميل أولى + لمبتان منفصلتان (فايرباس / سوبابيز). حالة عرض فقط، مسار البيانات كما هو ===== */
+        var __dataLoaded = false, __loadGateTimer = null, __pendingNodes = 1;
+        function __v4TotalIds() { return ['totalMarket','totalSnCount','totalDevicesCount','totalRepairedAmount','totalPartsCostSummary','totalNetProfitSummary','fixedFooterWorkTotal','fixedFooterPartsTotal','fixedFooterExpensesTotal','fixedFooterNetTotal','expensesGrandTotal','expensesActiveTotal']; }
+        function __lampCss() { return 'display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.18);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:900;font-family:Tajawal,sans-serif;color:#fff;white-space:nowrap'; }
+        function __lampDotCss() { return 'width:8px;height:8px;border-radius:50%;background:#64748b;display:inline-block;flex:0 0 auto'; }
+        function __ensureLamps() {
+            try {
+                if (document.getElementById('__lamps')) return true;
+                var anchorEl = document.getElementById('syncIndicator') || document.getElementById('syncText');
+                if (!anchorEl || !anchorEl.parentNode) return false;
+                var wrap = document.createElement('div');
+                wrap.id = '__lamps';
+                wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:6px auto 0;direction:rtl';
+                wrap.innerHTML = '<span id="lampFb" style="' + __lampCss() + '"><i id="lampFbDot" style="' + __lampDotCss() + '"></i><span id="lampFbTxt">فايرباس</span></span>'
+                               + '<span id="lampSb" style="' + __lampCss() + '"><i id="lampSbDot" style="' + __lampDotCss() + '"></i><span id="lampSbTxt">سوبابيز</span></span>';
+                anchorEl.parentNode.insertBefore(wrap, anchorEl.nextSibling);
+                try { var oi = document.getElementById('syncIndicator'); if (oi) oi.style.display = 'none'; var ot = document.getElementById('syncText'); if (ot) ot.style.display = 'none'; } catch (e) {}
+                return true;
+            } catch (e) { return false; }
+        }
+        function __paintLamp(id, state, text) {
+            var dot = document.getElementById(id + 'Dot');
+            if (dot) dot.style.background = (state === 'ok' ? '#10b981' : (state === 'warn' ? '#f59e0b' : (state === 'off' ? '#94a3b8' : '#ef4444')));
+            var t = document.getElementById(id + 'Txt'); if (t) t.innerText = text;
+        }
+        function __setLoadingGate(on) {
+            try {
+                var chip = document.getElementById('__loadChip');
+                if (on) {
+                    if (!chip) {
+                        chip = document.createElement('div');
+                        chip.id = '__loadChip';
+                        chip.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;margin:8px auto;padding:7px 14px;border-radius:999px;background:rgba(245,158,11,0.16);color:#b45309;font-family:Tajawal,sans-serif;font-size:12px;font-weight:900;direction:rtl;width:max-content;max-width:92%;box-shadow:0 1px 2px rgba(0,0,0,0.06)';
+                        chip.innerText = '⏳ بيحمّل البيانات...';
+                        var host = document.getElementById('mainContent') || document.body;
+                        try { host.insertBefore(chip, host.firstChild); } catch (e) { document.body.appendChild(chip); }
+                    } else { chip.innerText = '⏳ بيحمّل البيانات...'; }
+                    var ids = __v4TotalIds();
+                    for (var i = 0; i < ids.length; i++) { var t = document.getElementById(ids[i]); if (t && t.getAttribute && !t.getAttribute('data-v4ph')) { t.setAttribute('data-v4ph', t.innerHTML); t.innerHTML = 'بيحمّل...'; } }
+                } else {
+                    if (chip && chip.parentNode) chip.parentNode.removeChild(chip);
+                    var ids2 = __v4TotalIds();
+                    for (var j = 0; j < ids2.length; j++) { var t2 = document.getElementById(ids2[j]); if (t2 && t2.getAttribute && t2.getAttribute('data-v4ph')) { t2.innerHTML = t2.getAttribute('data-v4ph'); t2.removeAttribute('data-v4ph'); } }
+                }
+            } catch (e) {}
+        }
+        var __loadErrTimer = null;
+        function __startLoadGate() {
+            __ensureLamps();
+            __setLoadingGate(true);
+            syncRepaint();
+            try { clearTimeout(__loadGateTimer); } catch (e) {}
+            __loadGateTimer = setTimeout(function () {
+                if (__dataLoaded) return;
+                var chip = document.getElementById('__loadChip');
+                if (chip) chip.innerText = '⏳ الاتصال بطيء... بنحاول تاني';
+                try {
+                    var cached = (typeof SYNC !== 'undefined' && SYNC && SYNC.cacheDump) ? SYNC.cacheDump('ledger').length : 0;
+                    if (cached > 0) { __dataLoaded = true; __setLoadState('cache'); __setLoadingGate(false); if (typeof triggerRender === 'function') triggerRender(); else renderAll(); syncRepaint(); }
+                } catch (e) {}
+            }, 12000);
+            /* v7: أول قراءة من غير رد خلال 32 ثانية = حالة خطأ، مش تحميل أبدي */
+            try { clearTimeout(__loadErrTimer); } catch (e) {}
+            __loadErrTimer = setTimeout(function () {
+                if (__dataLoaded) return;
+                if (__loadState === 'loading') __setLoadState('error', { code: 'NO_RESPONSE_32S' });
+            }, 32000);
+        }
+        function __markLoaded() {
+            if (__dataLoaded) return;
+            __dataLoaded = true;
+            try { clearTimeout(__loadErrTimer); } catch (e) {}
+            __setLoadState('ok');
+            try { clearTimeout(__loadGateTimer); } catch (e) {}
+            __setLoadingGate(false);
+            try { if (typeof triggerRender === 'function') triggerRender(); else renderAll(); } catch (e) {}
+            syncRepaint();
+        }
+        function __nodeLoaded() { __pendingNodes = __pendingNodes - 1; if (__pendingNodes <= 0) __markLoaded(); }
+        /* ===== v7: حالة تحميل واحدة (idle/loading/cache/ok/error). مفيش رسم من غيرها. ===== */
+        var __loadState = 'idle';
+        var __loadErr = null;
+        var __readRetried = false;
+        var __readFailed = false;
+        function __setLoadState(s, err) { __loadState = s; __loadErr = err || null; if (s === 'error') __readFailed = true; else if (s === 'ok') __readFailed = false; try { __paintState(); } catch (e) {} }
+        function __fmtTs(ts) { try { return new Date(ts).toLocaleString('ar-EG'); } catch (e) { return ''; } }
+        function __removeStateBanner() { var b = document.getElementById('__stateBanner'); if (b && b.parentNode) b.parentNode.removeChild(b); }
+        function __paintState() {
+            __removeStateBanner();
+            /* v7: شرايط "بيحمّل" مبتفضلش على الشاشة بعد ما الحالة تحسم */
+            if (__loadState !== 'loading') { try { __setLoadingGate(false); } catch (e) {} }
+            if (__loadState === 'ok') return;
+            if (__loadState === 'error') {
+                var b = document.createElement('div');
+                b.id = '__stateBanner';
+                b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:3000;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;padding:11px 16px;background:#fee2e2;color:#991b1b;border-bottom:2px solid #fca5a5;font-family:Tajawal,sans-serif;font-size:13px;font-weight:900;direction:rtl';
+                b.innerHTML = '<span>⚠️ تعذر تحميل البيانات — ' + (__loadErr && String(__loadErr.code) === 'NO_RESPONSE_32S' ? 'مفيش رد من فايرباس خلال ٣٢ ثانية' : (__loadErr && __loadErr.code ? 'القراءة مرفوضة (' + String(__loadErr.code).slice(0, 60) + ')' : 'القراءة فشلت')) + '</span>'
+                    + '<button type="button" id="__retryRead" style="background:#991b1b;color:#fff;border:0;border-radius:999px;padding:6px 14px;font-weight:900;font-family:Tajawal,sans-serif;cursor:pointer">🔄 حاول تاني</button>';
+                try { document.body.appendChild(b); } catch (e) {}
+                var btn = document.getElementById('__retryRead');
+                if (btn) btn.onclick = function () { __readRetried = false; __setLoadState('loading'); try { startStandaloneSync(); } catch (e) {} };
+            } else if (__loadState === 'cache') {
+                var ts = 0; try { ts = Number(localStorage.getItem('repaired_cache_ts') || 0); } catch (e) {}
+                var b2 = document.createElement('div');
+                b2.id = '__stateBanner';
+                b2.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:3000;text-align:center;padding:10px 14px;background:#fef3c7;color:#92400e;border-bottom:2px solid #fcd34d;font-family:Tajawal,sans-serif;font-size:12px;font-weight:900;direction:rtl';
+                b2.innerText = '📦 بترسم نسخة محفوظة' + (ts ? ' من ' + __fmtTs(ts) : '') + ' — مش لايف لحد ما الاتصال يرجع';
+                try { document.body.appendChild(b2); } catch (e) {}
+            }
+            try {
+                if (__loadState === 'error') updateSyncStatus('red', 'القراءة مرفوضة — مش بيقرأ من فايرباس');
+                else if (__loadState === 'cache') updateSyncStatus('orange', 'نسخة محفوظة — مش لايف');
+                else if (__loadState === 'loading') updateSyncStatus('orange', 'جاري الاتصال...');
+            } catch (e) {}
+            var ids = __v4TotalIds();
+            for (var i = 0; i < ids.length; i++) { var el = document.getElementById(ids[i]); if (el) el.innerText = '—'; }
+        }
+        function __onReadError(e) {
+            var code = String((e && (e.code || e.message)) || 'unknown');
+            if (!__readRetried && /PERMISSION_DENIED|permission/i.test(code)) {
+                __readRetried = true;
+                try {
+                    var u = auth.currentUser;
+                    if (u) { u.getIdToken(true).then(function () { setTimeout(function () { try { startStandaloneSync(); } catch (x) {} }, 600); }).catch(function () {}); return; }
+                } catch (x) {}
+            }
+            var hasCache = false;
+            try { hasCache = !!((repairedDevices && repairedDevices.length) || (repairedLogs && repairedLogs.length)); } catch (x) {}
+            if (hasCache) __setLoadState('cache', { code: code }); else __setLoadState('error', { code: code });
+        }
+        /* موديل اللمبتين: فايرباس = المصدر (أحمر لو فيه كتابة ما وصلتش). سوبابيز = نسخة احتياطية (أصفر لو متأخرة، مش إنذار). */
+        function syncRepaint() {
+            try {
+                if (!__ensureLamps()) return;
+                if (!__dataLoaded) { __paintLamp('lampFb', 'off', 'فايرباس: بيحمّل'); __paintLamp('lampSb', 'off', 'سوبابيز: بيحمّل'); return; }
+                var st = (typeof SYNC !== 'undefined' && SYNC && SYNC.state) ? SYNC.state() : null;
+                if (!st || !st.outbox) { __paintLamp('lampFb', 'off', 'فايرباس'); __paintLamp('lampSb', 'off', 'سوبابيز'); return; }
+                var fbP = 0, sbP = 0, sbF = 0, sbErr = null;
+                for (var i = 0; i < st.outbox.length; i++) { var o = st.outbox[i]; if (!o) continue; if (!o.fb) fbP++; if (!o.sb) { if (o.sbFailed) { sbF++; } else { sbP++; } if (o.sbErr) sbErr = o.sbErr; } }
+                /* v7: طابور الصفحة نفسه كمان بيتحسب، مش طابور المحرك بس */
+                try { var qs = (typeof sbQueueStats === 'function') ? sbQueueStats() : null; if (qs) { sbP += qs.pending; sbF += qs.failed; if (qs.lastErr) sbErr = qs.lastErr; } } catch (e) {}
+                if (__loadState === 'cache') {
+                    __paintLamp('lampFb', 'warn', 'فايرباس: نسخة محفوظة');
+                    if (st.sbSignedOut && sbF === 0) __paintLamp('lampSb', 'warn', 'سوبابيز: مش داخل');
+                else if (sbF > 0) __paintLamp('lampSb', 'bad', 'سوبابيز: ' + sbF + ' فشل');
+                    else if (sbP > 0) __paintLamp('lampSb', 'warn', 'سوبابيز: ' + sbP + ' مستني');
+                    else __paintLamp('lampSb', 'off', 'سوبابيز: —');
+                    try { var ls = document.getElementById('lampSb'); if (ls) ls.title = (st.sbSignedOut && !sbF && !sbP) ? 'النسخة الاحتياطية: مش داخل بحسابك — التعديلات مستنية لحد ما الدخول ينجح' : (sbF || sbP) ? ('النسخة الاحتياطية: ' + (sbF ? sbF + ' سجل فشل' : '') + (sbF && sbP ? ' و' : '') + (sbP ? sbP + ' مستني' : '') + (sbErr ? ' — آخر خطأ: ' + sbErr : '')) : 'مفيش أي كتابة مستنية في الطابور — اللمبة "—" لأن القراءة نفسها هي اللي مش لايف'; } catch (e) {}
+                    return;
+                }
+                if (__readFailed) {
+                    __paintLamp('lampFb', 'bad', 'فايرباس: مش قادر يقرأ');
+                    __paintLamp('lampSb', 'off', 'سوبابيز: —');
+                    try { var lr = document.getElementById('lampSb'); if (lr) lr.title = 'مفيش حكم على النسخة الاحتياطية — القراءة من فايرباس هي اللي فشلت'; } catch (e) {}
+                    return;
+                }
+                if (fbP > 0) __paintLamp('lampFb', 'bad', 'فايرباس: ' + fbP + ' مستني');
+                else if (!st.fbOnline) __paintLamp('lampFb', 'off', 'فايرباس: أوفلاين');
+                else __paintLamp('lampFb', 'ok', 'فايرباس ✓');
+                if (st.sbSignedOut && sbF === 0) __paintLamp('lampSb', 'warn', 'سوبابيز: مش داخل');
+                else if (sbF > 0) __paintLamp('lampSb', 'bad', 'سوبابيز: ' + sbF + ' فشل');
+                else if (sbP > 0) __paintLamp('lampSb', 'warn', 'سوبابيز: ' + sbP + ' مستني');
+                else __paintLamp('lampSb', 'ok', 'سوبابيز ✓');
+                try { var l2 = document.getElementById('lampSb'); if (l2) l2.title = (st.sbSignedOut && !sbF && !sbP) ? 'النسخة الاحتياطية: مش داخل بحسابك — التعديلات مستنية لحد ما الدخول ينجح' : (sbF || sbP) ? ('النسخة الاحتياطية: ' + (sbF ? sbF + ' سجل فشل' : '') + (sbF && sbP ? ' و' : '') + (sbP ? sbP + ' مستني' : '') + (sbErr ? ' — آخر خطأ: ' + sbErr : '')) : 'النسخة الاحتياطية محدّثة'; } catch (e) {}
+            } catch (e) {}
+        }
+
         function renderAll() {
+            if (!__dataLoaded) { return; }
             updateDatalists();
             renderRepairedTable();
             renderExpenses();
             renderActivityFeed();
             refreshOpenViews();
+            if (__loadState !== 'ok') { try { __paintState(); } catch (e) {} }   /* v7: الأرقام تفضل "—" طول ما الحالة مش ok */
         }
 
         function updateDatalists() {
