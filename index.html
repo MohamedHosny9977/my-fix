@@ -210,11 +210,6 @@
                 <span id="tabCountFixed" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
             </button>
 
-            <button type="button" id="viewTabRejected" onclick="setActiveSectionTab('rejected')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-900">
-                <span>❌ المرفوضة</span>
-                <span id="tabCountRejected" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
-            </button>
-
             <button type="button" id="viewTabSettled" onclick="setActiveSectionTab('settled')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-sky-900">
                 <span>📦 التصفيات</span>
                 <span id="tabCountSettled" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
@@ -223,6 +218,11 @@
             <button type="button" id="viewTabExpenses" onclick="setActiveSectionTab('expenses')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-violet-50 hover:text-violet-900">
                 <span>🧾 الهوالك والمصروفات</span>
                 <span id="tabCountExpenses" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
+            <button type="button" id="viewTabRejected" onclick="setActiveSectionTab('rejected')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-900">
+                <span>❌ المرفوضة</span>
+                <span id="tabCountRejected" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
             </button>
 
             <button type="button" id="viewTabTrash" onclick="setActiveSectionTab('trash')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-slate-200">
@@ -2658,6 +2658,9 @@ function createSyncEngine(cfg) {
                 deleted: false
             };
 
+            record.devHistory = pushDevHistory({}, 'تسجيل الجهاز ⏳',
+                (receiveNotes ? receiveNotes + ' | ' : '') + `إجمالي ${totalAmount} ج | قطع ${partsTotal} ج`);
+
             try {
                 await database.ref(`${DEVICES_PATH}/${newKey}`).set(record);
                 sbMirrorSet(`${DEVICES_PATH}/${newKey}`, record);
@@ -2694,6 +2697,8 @@ function createSyncEngine(cfg) {
                     keptPartsExpenseKey: null,
                     updatedAt: nowTs
                 };
+                upd.devHistory = pushDevHistory(dev, nextFixedState ? 'تم الإصلاح ✔️' : 'رجوع جاري العمل ⏳',
+                    nextFixedState ? '' : 'الجهاز رجع جاري العمل');
                 await reclaimKeptParts(dev);   /* v17 */
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
@@ -2726,6 +2731,16 @@ function createSyncEngine(cfg) {
             if (__pChoice === 'cancel') return;
             if (__pChoice === 'keep') __keptKey = await addKeptPartsExpense(dev, key, 'مرفوض');
 
+            const __t = calcDeviceTotals(dev);
+            if (__pChoice === 'none') {   /* v19: شاشة قبل/بعد للرفض العادي */
+                const choice = await showImpactModal({
+                    title: '❌ رفض الجهاز',
+                    intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيتسجل «مرفوض» وهينزل من إجمالي الشغل وقطع الغيار والصافي، لأن المرفوض بيتحسبش. الأرقام تحت بتوريك اللي هيحصل قبل ما تأكد.`,
+                    options: [{ id: 'ok', short: 'بعد الرفض', label: '❌ تأكيد الرفض', cls: 'bg-amber-600 hover:bg-amber-700 text-white', over: { [key]: { status: 'rejected', isFixed: false } } }]
+                });
+                if (choice !== 'ok') return;
+            }
+
             const nowTs = Date.now();
 
             try {
@@ -2738,6 +2753,8 @@ function createSyncEngine(cfg) {
                     updatedAt: nowTs
                 };
                 if (__keptKey) upd.keptPartsExpenseKey = __keptKey;
+                upd.devHistory = pushDevHistory(dev, 'تم الرفض ❌',
+                    `السبب: ${cleanReason}` + (__keptKey ? ` | قطع الغيار (${__t.partsTotal} ج) اتسابت مخصومة في الهوالك` : ''));
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
 
@@ -2776,6 +2793,7 @@ function createSyncEngine(cfg) {
                     updates[`${d._key}/settledTimestamp`] = settledAtTs;
                     updates[`${d._key}/settledBatch`] = settledBatchId;
                     updates[`${d._key}/updatedAt`] = settledAtTs;
+                    updates[`${d._key}/devHistory`] = pushDevHistory(d, 'تصفية 📦', 'اتحسب في تصفية مستقلة');
                 }
             });
 
@@ -2869,6 +2887,18 @@ function createSyncEngine(cfg) {
                    </div>`
                 : '';
 
+            /* v19: خط سير الجهاز */
+            const __hist = (Array.isArray(dev.devHistory) && dev.devHistory.length)
+                ? dev.devHistory.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0))
+                : repairedLogs.filter(l => l && l.deviceKey === key).slice(-15).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)).map(l => ({ ts: l.timestamp || 0, action: l.action || '', note: l.extraNote || '' }));
+            const devHistoryBlock = `<div class="bg-white p-3.5 rounded-2xl border border-slate-200">
+                    <div class="text-[11px] text-slate-500 font-black mb-2">🕓 خط سير الجهاز (${__hist.length})</div>
+                    ${__hist.length ? `<div class="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pl-1">${__hist.map(h => `<div class="flex gap-2 items-start border-r-2 border-slate-200 pr-2">
+                        <span class="text-[10px] font-mono text-slate-400 whitespace-nowrap pt-0.5" dir="ltr">${escapeHtml(fmtShort(h.ts || 0))}</span>
+                        <div class="flex-1 min-w-0"><div class="font-black text-[12px] text-slate-800">${escapeHtml(h.action || '')}</div>${h.note ? `<div class="text-[11px] font-bold text-slate-600 leading-relaxed break-words">${escapeHtml(h.note)}</div>` : ''}</div>
+                    </div>`).join('')}</div>` : `<div class="text-xs text-slate-400 font-bold bg-slate-50 p-3 rounded-xl border border-slate-100">مفيش حركات مسجلة لسه على الجهاز ده</div>`}
+                   </div>`;
+
             document.getElementById('repairedDetailsBody').innerHTML = `
                 <div class="flex justify-between items-center bg-slate-50 p-3 rounded-2xl border border-slate-200">
                     <span class="text-xs font-black text-slate-500">حالة الجهاز:</span>
@@ -2926,6 +2956,8 @@ function createSyncEngine(cfg) {
                         <span class="font-mono font-black text-lg ${netRepair < 0 ? 'text-red-600' : 'text-amber-800'}">${netRepair.toLocaleString()} ج.م</span>
                     </div>
                 </div>
+
+                ${devHistoryBlock}
             `;
 
             const toggleFixedBtn = document.getElementById('detailsToggleFixedBtn');
@@ -3119,6 +3151,9 @@ function createSyncEngine(cfg) {
                 updatedAt
             };
 
+            updates.devHistory = pushDevHistory(currentDev || {}, 'تعديل بيانات ✏️',
+                __editDiffNote(currentDev, updates) || 'تعديل بدون تغيير في الأرقام');
+
             try {
                 await database.ref(`${DEVICES_PATH}/${editingDeviceKey}`).update(updates);
                 sbMirrorUpdate(`${DEVICES_PATH}/${editingDeviceKey}`, updates);
@@ -3132,7 +3167,6 @@ function createSyncEngine(cfg) {
         async function deleteRepairedDevice(key) {
             const dev = repairedDevices.find(d => d && d._key === key);
             if (!dev) return;
-            if (!confirm(`هيتم نقل سجل جهاز (${dev.deviceModel}) لصاحبه (${dev.ownerName}) إلى سلة المحذوفات.\nمش بيتشال نهائيًا، وتقدر ترجّعه من السلة في أي وقت.`)) return;
 
             /* v17: جهاز معلق وعليه قطع غيار: تسيب القطع مخصومة ولا تلغيها */
             let __keptKey = null;
@@ -3140,10 +3174,23 @@ function createSyncEngine(cfg) {
             if (__pChoice === 'cancel') return;
             if (__pChoice === 'keep') __keptKey = await addKeptPartsExpense(dev, key, 'محذوف');
 
+            const __t = calcDeviceTotals(dev);
+            if (__pChoice === 'none') {   /* v19: شاشة قبل/بعد للحذف العادي */
+                const choice = await showImpactModal({
+                    title: '🗑️ نقل الجهاز لسلة المحذوفات',
+                    intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيتنقل للسلة. مش بيتشال نهائيًا وتقدر ترجّعه من السلة. الأرقام تحت بتوريك اللي هيحصل في الحسابات لو نزّلناه.`,
+                    options: [{ id: 'ok', short: 'بعد الحذف', label: '🗑️ تأكيد النقل للسلة', cls: 'bg-rose-600 hover:bg-rose-700 text-white', over: { [key]: { deleted: true } } }]
+                });
+                if (choice !== 'ok') return;
+            }
+
             try {
                 const nowTs = Date.now();
                 const upd = { deleted: true, deletedAt: nowTs, updatedAt: nowTs };
                 if (__keptKey) upd.keptPartsExpenseKey = __keptKey;
+                upd.devHistory = pushDevHistory(dev, 'نقل لسلة المحذوفات 🗑️',
+                    __keptKey ? `قطع الغيار (${__t.partsTotal} ج) اتسابت مخصومة في الهوالك`
+                        : (__t.partsTotal > 0 ? `قطع الغيار (${__t.partsTotal} ج) اتلغى حسابها` : ''));
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('نقل لسلة المحذوفات 🗑️', dev, key);
@@ -3152,7 +3199,6 @@ function createSyncEngine(cfg) {
             }
         }
 
-        /* v15: تنسيق مختصر للتاريخ والوقت */
         function fmtShort(ms) {
             try {
                 const d = new Date(ms);
@@ -3219,6 +3265,22 @@ function createSyncEngine(cfg) {
         async function restoreDeviceFromTrash(key) {
             const dev = trashedDevices.find(d => d && d._key === key);
             if (!dev) return;
+            const __stR0 = getDeviceState(dev);
+            const __backInTotals = (__stR0 === 'pending' || __stR0 === 'fixed');
+            const __keptRec = dev.keptPartsExpenseKey ? expenseList().find(x => x._key === dev.keptPartsExpenseKey) : null;
+            const __reclaim = !!(__keptRec && !__keptRec.settled);
+            const __reclaimCost = __reclaim ? (parseFloat(__keptRec.cost) || 0) : 0;
+
+            const choice = await showImpactModal({
+                title: '♻️ استرجاع جهاز من سلة المحذوفات',
+                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيرجع للسجل${__backInTotals ? ' ويتحسب تاني في إجمالي الشغل وقطع الغيار' : ' في مكانه زي ما كان'}.${__reclaim ? ` ومصروف القطع اللي اتسجل وقت الحذف (<span class="font-mono font-black">${__reclaimCost.toLocaleString()} ج</span>) هيتشال عشان ميتحسبش مرتين.` : ''} الأرقام تحت بتوريك اللي هيحصل قبل ما تأكد.`,
+                options: [{
+                    id: 'ok', short: 'بعد الاسترجاع', label: '♻️ تأكيد الاسترجاع', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+                    over: {}, add: [Object.assign({}, dev, { deleted: false })], extra: -__reclaimCost
+                }]
+            });
+            if (choice !== 'ok') return;
+
             try {
                 const nowTs = Date.now();
                 const upd = { deleted: false, deletedAt: null, updatedAt: nowTs };
@@ -3227,6 +3289,8 @@ function createSyncEngine(cfg) {
                     await reclaimKeptParts(dev);
                     upd.keptPartsExpenseKey = null;
                 }
+                upd.devHistory = pushDevHistory(dev, 'استرجاع من سلة المحذوفات ♻️',
+                    __reclaim ? `مصروف القطع (${__reclaimCost} ج) اتشال` : '');
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('استرجاع من سلة المحذوفات ♻️', dev, key);
@@ -3324,6 +3388,7 @@ function createSyncEngine(cfg) {
                     suspendedAt: nowTs,
                     updatedAt: nowTs
                 };
+                upd.devHistory = pushDevHistory(dev, 'تعليق ⏸', 'السبب: ' + cleanReason);
                 suspendedPanelPref = true;   /* افتح قائمة المعلقة عشان تشوف الجهاز */
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
@@ -3339,6 +3404,7 @@ function createSyncEngine(cfg) {
             if (!dev) return;
             const nowTs = Date.now();
             const upd = { onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null, updatedAt: nowTs };
+            upd.devHistory = pushDevHistory(dev, 'إلغاء التعليق ↩️', 'الجهاز فضل في حالته');
             if (dev.status === 'suspended') {   /* v16 قديم */
                 const stv = getDeviceState(dev);
                 upd.status = stv;
@@ -3355,9 +3421,11 @@ function createSyncEngine(cfg) {
 
         /* ===== v17: رفض/حذف جهاز معلق عليه قطع غيار: تسيب حسابها مخصوم ولا تلغيه ===== */
         /* ===== v18: لقطة الأرقام قبل/بعد (للشاشة المنبثقة) ===== */
-        function __snapTotals(overrides, extraExp) {
+        function __snapTotals(overrides, extraExp, addDevs) {
             const out = { total: 0, parts: 0, net: 0, exp: 0, netAfterExp: 0, batches: {} };
-            repairedDevices.forEach(d0 => {
+            const list = repairedDevices.slice();
+            (addDevs || []).forEach(x => { if (x && !list.some(y => y && y._key === x._key)) list.push(x); });
+            list.forEach(d0 => {
                 if (!d0 || d0.deleted) return;
                 const d = (overrides && overrides[d0._key]) ? Object.assign({}, d0, overrides[d0._key]) : d0;
                 if (d.deleted) return;
@@ -3376,13 +3444,12 @@ function createSyncEngine(cfg) {
             return out;
         }
 
-        /* شاشة منبثقة بتوريك الأرقام قبل وبعد كل اختيار. options: [{id,label,cls,over,extra}] */
         function showImpactModal(opts) {
             return new Promise(resolve => {
                 try {
                     const fmt = n => (Math.round(n * 100) / 100).toLocaleString() + ' ج';
                     const before = __snapTotals(null, 0);
-                    const cols = opts.options.filter(o => o.over !== undefined).map(o => ({ o, a: __snapTotals(o.over, o.extra || 0) }));
+                    const cols = opts.options.filter(o => o.over !== undefined || o.add).map(o => ({ o, a: __snapTotals(o.over, o.extra || 0, o.add) }));
                     const bId = opts.batchId || null;
                     const rows = [];
                     rows.push(['إجمالي الشغل الحالي', before.total, cols.map(c => c.a.total)]);
@@ -3431,6 +3498,62 @@ function createSyncEngine(cfg) {
 
         const __BTN_VIOLET = 'bg-violet-600 hover:bg-violet-700 text-white';
         const __BTN_WHITE = 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-300';
+
+        /* ===== v19: كلمة سر لحذف قطعة من الهوالك/التالف (بصمة رقمية، الكلمة نفسها مش مكتوبة في الصفحة) ===== */
+        function __pwHash(str) {
+            let h = 5381;
+            const t = String(str == null ? '' : str);
+            for (let i = 0; i < t.length; i++) { h = (((h << 5) + h) ^ t.charCodeAt(i)) >>> 0; }
+            return h.toString(16);
+        }
+        const __ADMIN_DEL_HASH = 'a63f461b';
+        function askAdminPassword(actionWord) {
+            const p = prompt('🔒 كلمة السر مطلوبة لـ ' + (actionWord || 'الحذف') + '.\nاكتب كلمة السر:', '');
+            if (p === null) return false;
+            if (__pwHash(String(p).trim()) !== __ADMIN_DEL_HASH) {
+                alert('❌ كلمة السر غلط — العملية اتلغت.');
+                return false;
+            }
+            return true;
+        }
+
+        /* ===== v19: خط سير الجهاز (سجل مختصر جوه الجهاز نفسه) ===== */
+        const DEV_HISTORY_MAX = 80;
+        function pushDevHistory(dev, action, note) {
+            const arr = (dev && Array.isArray(dev.devHistory)) ? dev.devHistory.slice() : [];
+            arr.push({
+                ts: Date.now(),
+                action: String(action || ''),
+                note: String(note || ''),
+                at: new Date().toLocaleString('ar-EG')
+            });
+            while (arr.length > DEV_HISTORY_MAX) arr.shift();
+            return arr;
+        }
+
+        function __editDiffNote(oldDev, next) {
+            if (!oldDev) return '';
+            const out = [];
+            const cmp = (label, a, b) => {
+                const x = (a === null || a === undefined) ? '' : String(a);
+                const y = (b === null || b === undefined) ? '' : String(b);
+                if (x !== y) out.push(label + ': ' + (y || 'اتشال') + (x ? ' (كان ' + x + ')' : ''));
+            };
+            cmp('الاسم', oldDev.ownerName, next.ownerName);
+            cmp('الموبايل', oldDev.ownerPhone, next.ownerPhone);
+            cmp('الجهاز', oldDev.deviceModel, next.deviceModel);
+            cmp('العطل', oldDev.issueDesc, next.issueDesc);
+            cmp('ملاحظات الاستلام', oldDev.receiveNotes, next.receiveNotes);
+            cmp('سبب الرفض', oldDev.rejectReason, next.rejectReason);
+            const oldT = calcDeviceTotals(oldDev);
+            const oldTotal = oldT.totalAmount;
+            const newTotal = parseFloat(next.totalAmount) || 0;
+            if (Math.round(oldTotal * 100) !== Math.round(newTotal * 100)) out.push('الإجمالي: ' + newTotal + ' ج (كان ' + oldTotal + ' ج)');
+            const op = (Array.isArray(oldDev.parts) ? oldDev.parts : []).map(p => (p.name || '') + ' ' + (parseFloat(p.price) || 0)).join(' + ') || 'مفيش';
+            const np = (Array.isArray(next.parts) ? next.parts : []).map(p => (p.name || '') + ' ' + (parseFloat(p.price) || 0)).join(' + ') || 'مفيش';
+            if (op !== np) out.push('القطع: ' + np + ' (كان ' + op + ')');
+            return out.join(' | ');
+        }
 
         function askKeptPartsChoice(dev, actionWord) {
             return new Promise(async resolve => {
@@ -3494,6 +3617,8 @@ function createSyncEngine(cfg) {
                     keptPartsExpenseKey: keptKey || null,
                     updatedAt: nowTs
                 };
+                upd.devHistory = pushDevHistory(dev, 'رفض مرتجع ❌',
+                    `السبب: ${cleanReason}` + (choice === 'keep' ? ` | قطع الغيار (${pt} ج) اتخصمت` : (pt > 0 ? ' | قطع الغيار من غير خصم' : '')));
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('رفض جهاز مرتجع ❌', dev, key, `سبب الرفض: ${cleanReason}${choice === 'keep' ? ' | قطع الغيار اتخصمت' : (pt > 0 ? ' | قطع الغيار من غير خصم' : '')}`);
@@ -3526,6 +3651,7 @@ function createSyncEngine(cfg) {
                     keptPartsExpenseKey: null,
                     updatedAt: nowTs
                 };
+                upd.devHistory = pushDevHistory(dev, 'رجوع للعمل 🔧', 'خرج من التصفية ورجع جاري العمل');
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('رجوع للعمل 🔧 (من التصفية)', dev, key, 'الجهاز رجع جاري العمل');
@@ -3865,16 +3991,40 @@ function createSyncEngine(cfg) {
 
         async function deleteExpense(key) {
             if (!key) return;
-            if (!confirm('حذف المصروف ده نهائيًا؟')) return;
+            const rec = expenseList().find(x => x._key === key);
+            if (!rec) { alert('المصروف مش موجود'); return; }
+            if (rec.settled) { alert('المصروف ده اتحسب في تصفية خلصت، مش بيتحذف. سجّل حركة جديدة لو محتاج.'); return; }
+            if (!askAdminPassword('حذف قطعة من الهوالك/التالف')) return;
+            const cost = parseFloat(rec.cost) || 0;
+            const choice = await showImpactModal({
+                title: '🗑️ حذف قطعة من الهوالك/التالف',
+                intro: `هيتم حذف «${escapeHtml(rec.name || '')}» بقيمة <span class="font-mono font-black text-rose-700">${cost.toLocaleString()} ج</span>. الأرقام تحت بتوريك الهوالك وقطع الغيار والصافي قبل وبعد الحذف.`,
+                foot: 'الحذف بيشيل حساب القطعة من الهوالك والمصروفات (فالصافي بيزيد بنفس القيمة). قطع الغيار المحتسبة على الأجهزة مش بتتأثر بحذف مصروف.',
+                options: [{ id: 'ok', short: 'بعد الحذف', label: '🗑️ تأكيد الحذف', cls: 'bg-rose-600 hover:bg-rose-700 text-white', over: {}, extra: -cost }]
+            });
+            if (choice !== 'ok') return;
             try {
-                await database.ref(`${LOGS_PATH}/${key}`).update({ deleted: true, archived: true, updatedAt: Date.now() });
+                const nowTs = Date.now();
+                await database.ref(`${LOGS_PATH}/${key}`).update({ deleted: true, archived: true, deletedAt: nowTs, updatedAt: nowTs });
+                if (rec.fromDeviceKey) {   /* قطعة جاية من جهاز: نفكّ ارتباطها عشان ميتحسبش مرتين */
+                    const d = repairedDevices.find(x => x && x._key === rec.fromDeviceKey);
+                    if (d && d.keptPartsExpenseKey === key) {
+                        const du = {
+                            keptPartsExpenseKey: null,
+                            updatedAt: nowTs,
+                            devHistory: pushDevHistory(d, 'حذف حساب قطعة من الهوالك 🗑️', `${rec.name || ''} — ${cost} ج`)
+                        };
+                        await database.ref(`${DEVICES_PATH}/${rec.fromDeviceKey}`).update(du);
+                        sbMirrorUpdate(`${DEVICES_PATH}/${rec.fromDeviceKey}`, du);
+                    }
+                }
                 renderExpenses(); renderRepairedTable();
+                triggerLiveAlert('🗑️ حذف من الهوالك', `اتحذف: ${rec.name || ''} — ${cost} ج`, new Date().toLocaleString('ar-EG'));
             } catch (e) {
                 alert('تعذر الحذف: ' + (e && e.message ? e.message : e));
             }
         }
 
-        // عند تصفية المُصلَّح: المصروفات الحالية تتقفل على نفس دفعة التصفية ومش بتتحسب تاني
         async function settleActiveExpenses(batchId) {
             const act = activeExpenses();
             if (!act.length) return;
