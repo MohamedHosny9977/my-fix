@@ -2905,6 +2905,7 @@ function createSyncEngine(cfg) {
                 ${receiveNoteBlock}
                 ${rejectReasonBlock}
                 ${suspendReasonBlock}
+                ${dev.returnedRejected ? `<div class="bg-red-50 p-3.5 rounded-2xl border border-red-200"><div class="text-[11px] text-red-700 font-black mb-1">↩️ مرتجع مرفوض (خارج حساب التصفية)</div><div class="font-bold text-sm text-red-900 selectable">${escapeHtml(dev.returnNote || '')}</div></div>` : ''}
 
                 <div class="space-y-3 pt-1">
                     <div class="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 flex justify-between items-center">
@@ -3353,23 +3354,67 @@ function createSyncEngine(cfg) {
         }
 
         /* ===== v17: رفض/حذف جهاز معلق عليه قطع غيار: تسيب حسابها مخصوم ولا تلغيه ===== */
-        function askKeptPartsChoice(dev, actionWord) {
+        /* ===== v18: لقطة الأرقام قبل/بعد (للشاشة المنبثقة) ===== */
+        function __snapTotals(overrides, extraExp) {
+            const out = { total: 0, parts: 0, net: 0, exp: 0, netAfterExp: 0, batches: {} };
+            repairedDevices.forEach(d0 => {
+                if (!d0 || d0.deleted) return;
+                const d = (overrides && overrides[d0._key]) ? Object.assign({}, d0, overrides[d0._key]) : d0;
+                if (d.deleted) return;
+                const t = calcDeviceTotals(d);
+                if (d.settled) {
+                    const b = d.settledBatch || 'batch_default';
+                    if (!out.batches[b]) out.batches[b] = { work: 0, parts: 0, net: 0 };
+                    if (!d.returnedRejected) { out.batches[b].work += t.totalAmount; out.batches[b].parts += t.partsTotal; out.batches[b].net += t.netRepair; }
+                    return;
+                }
+                const st = getDeviceState(d);
+                if (st === 'pending' || st === 'fixed') { out.total += t.totalAmount; out.parts += t.partsTotal; out.net += t.netRepair; }
+            });
+            out.exp = activeExpensesTotal() + (extraExp || 0);
+            out.netAfterExp = out.net - out.exp;
+            return out;
+        }
+
+        /* شاشة منبثقة بتوريك الأرقام قبل وبعد كل اختيار. options: [{id,label,cls,over,extra}] */
+        function showImpactModal(opts) {
             return new Promise(resolve => {
                 try {
-                    if (!isHeld(dev) || dev.settled) return resolve('none');
-                    const st = getDeviceState(dev);
-                    if (st !== 'pending' && st !== 'fixed') return resolve('none');
-                    const pt = calcDeviceTotals(dev).partsTotal;
-                    if (!(pt > 0)) return resolve('none');
+                    const fmt = n => (Math.round(n * 100) / 100).toLocaleString() + ' ج';
+                    const before = __snapTotals(null, 0);
+                    const cols = opts.options.filter(o => o.over !== undefined).map(o => ({ o, a: __snapTotals(o.over, o.extra || 0) }));
+                    const bId = opts.batchId || null;
+                    const rows = [];
+                    rows.push(['إجمالي الشغل الحالي', before.total, cols.map(c => c.a.total)]);
+                    rows.push(['قطع الغيار الحالية', before.parts, cols.map(c => c.a.parts)]);
+                    rows.push(['الهوالك والمصروفات', before.exp, cols.map(c => c.a.exp)]);
+                    rows.push(['الصافي الحالي', before.netAfterExp, cols.map(c => c.a.netAfterExp)]);
+                    if (bId) {
+                        const b0 = before.batches[bId] || { work: 0, parts: 0, net: 0 };
+                        const g = (c, k) => ((c.a.batches[bId] || { work: 0, parts: 0, net: 0 })[k]);
+                        rows.push(['التصفية: الإجمالي', b0.work, cols.map(c => g(c, 'work'))]);
+                        rows.push(['التصفية: قطع الغيار', b0.parts, cols.map(c => g(c, 'parts'))]);
+                        rows.push(['التصفية: الصافي', b0.net, cols.map(c => g(c, 'net'))]);
+                    }
+                    const delta = (b, a) => {
+                        const d = Math.round((a - b) * 100) / 100;
+                        if (d === 0) return `<span class="text-slate-400">بدون تغيير</span>`;
+                        return `<span class="${d > 0 ? 'text-emerald-700' : 'text-rose-700'}">${d > 0 ? '▲ +' : '▼ '}${d.toLocaleString()}</span>`;
+                    };
+                    const head = `<tr class="text-[10px] text-slate-500 font-black"><th class="p-2 text-right"></th><th class="p-2">الآن</th>${cols.map(c => `<th class="p-2 text-violet-800">${escapeHtml(c.o.short || c.o.label)}</th>`).join('')}</tr>`;
+                    const body = rows.map(r => `<tr class="border-t border-slate-100"><td class="p-2 text-right text-[11px] font-black text-slate-700">${r[0]}</td><td class="p-2 text-center font-mono text-[11px] font-black text-slate-800">${fmt(r[1])}</td>${r[2].map(v => `<td class="p-2 text-center font-mono text-[11px] font-black text-slate-900">${fmt(v)}<div class="text-[9px] font-bold">${delta(r[1], v)}</div></td>`).join('')}</tr>`).join('');
                     const wrap = document.createElement('div');
-                    wrap.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm';
+                    wrap.className = 'fixed inset-0 z-[100] flex items-center justify-center p-3 bg-slate-900/60 backdrop-blur-sm overflow-y-auto';
                     wrap.innerHTML = `
-                        <div class="bg-white rounded-[28px] shadow-2xl border border-violet-200 max-w-md w-full p-6 text-right" dir="rtl">
-                            <div class="text-lg font-black text-slate-800 mb-1">⏸ جهاز معلق عليه قطع غيار</div>
-                            <div class="text-sm font-bold text-slate-600 mb-4 leading-relaxed">الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيتعمله ${escapeHtml(actionWord)}. قطع الغيار اللي عليه بـ <span class="font-mono font-black text-violet-700">${pt.toLocaleString()} ج</span>. تسيب حسابها مخصوم ولا تلغيه؟</div>
+                        <div class="bg-white rounded-[28px] shadow-2xl border border-violet-200 max-w-lg w-full p-5 text-right my-auto" dir="rtl">
+                            <div class="text-lg font-black text-slate-800 mb-1">${opts.title}</div>
+                            <div class="text-sm font-bold text-slate-600 mb-3 leading-relaxed">${opts.intro}</div>
+                            <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-x-auto mb-3">
+                                <table class="w-full text-center border-collapse">${head}${body}</table>
+                            </div>
+                            ${opts.foot ? `<div class="text-[11px] font-bold text-slate-500 mb-3 leading-relaxed">${opts.foot}</div>` : ''}
                             <div class="flex flex-col gap-2">
-                                <button type="button" data-c="keep" class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-3 rounded-2xl text-sm font-black transition shadow-sm">سيب حساب القطع مخصوم (يتسجل في الهوالك والمصروفات)</button>
-                                <button type="button" data-c="remove" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 px-4 py-3 rounded-2xl text-sm font-black transition">الغِ حساب القطع من الحسابات</button>
+                                ${opts.options.map(o => `<button type="button" data-c="${o.id}" class="${o.cls} px-4 py-3 rounded-2xl text-sm font-black transition shadow-sm">${o.label}</button>`).join('')}
                                 <button type="button" data-c="cancel" class="text-slate-500 hover:text-slate-700 px-4 py-2 rounded-2xl text-xs font-bold transition">إلغاء العملية</button>
                             </div>
                         </div>`;
@@ -3380,8 +3425,113 @@ function createSyncEngine(cfg) {
                         resolve(c);
                     });
                     document.body.appendChild(wrap);
+                } catch (e) { resolve('cancel'); }
+            });
+        }
+
+        const __BTN_VIOLET = 'bg-violet-600 hover:bg-violet-700 text-white';
+        const __BTN_WHITE = 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-300';
+
+        function askKeptPartsChoice(dev, actionWord) {
+            return new Promise(async resolve => {
+                try {
+                    if (!isHeld(dev) || dev.settled) return resolve('none');
+                    const st = getDeviceState(dev);
+                    if (st !== 'pending' && st !== 'fixed') return resolve('none');
+                    const pt = calcDeviceTotals(dev).partsTotal;
+                    if (!(pt > 0)) return resolve('none');
+                    const gone = (actionWord === 'حذف') ? { deleted: true } : { status: 'rejected', isFixed: false, rejectReason: '-', onHold: false };
+                    const c = await showImpactModal({
+                        title: '⏸ جهاز معلق عليه قطع غيار',
+                        intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيتعمله ${escapeHtml(actionWord)}. قطع الغيار اللي عليه <span class="font-mono font-black text-violet-700">${pt.toLocaleString()} ج</span>. تسيب حسابها مخصوم ولا تلغيه؟ الأرقام تحت بتوريك اللي هيحصل في كل اختيار.`,
+                        options: [
+                            { id: 'keep', short: 'سيب القطع مخصومة', label: 'سيب حساب القطع مخصوم (يتسجل في الهوالك والمصروفات)', cls: __BTN_VIOLET, over: { [dev._key]: gone }, extra: pt },
+                            { id: 'remove', short: 'الغِ حساب القطع', label: 'الغِ حساب القطع من الحسابات', cls: __BTN_WHITE, over: { [dev._key]: gone }, extra: 0 }
+                        ]
+                    });
+                    resolve(c);
                 } catch (e) { resolve('none'); }
             });
+        }
+
+        /* ===== v18: جهاز مُصفّى اتعلق (مرتجع): رفض أو رجوع للعمل ===== */
+        async function rejectSettledReturn(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev || !dev.settled) return;
+            if (dev.returnedRejected) { alert('الجهاز ده مرفوض كمرتجع بالفعل.'); return; }
+            const reason = prompt("اكتب سبب رفض الجهاز المرتجع (هيظهر كملاحظة جنب الحساب):", dev.suspendReason || "");
+            if (reason === null) return;
+            const cleanReason = reason.trim();
+            if (!cleanReason) { alert("⚠️ يرجى كتابة سبب الرفض!"); return; }
+
+            const t = calcDeviceTotals(dev);
+            const pt = t.partsTotal;
+            const over = { returnedRejected: true, onHold: false };
+            const options = [];
+            if (pt > 0) {
+                options.push({ id: 'keep', short: 'اخصم القطع', label: 'اخصم القطع (تتسجل في الهوالك والمصروفات وتتخصم من الصافي)', cls: __BTN_VIOLET, over: { [key]: over }, extra: pt });
+                options.push({ id: 'nokeep', short: 'من غير خصم', label: 'رفض من غير ما تتخصم القطع', cls: __BTN_WHITE, over: { [key]: over }, extra: 0 });
+            } else {
+                options.push({ id: 'ok', short: 'بعد الرفض', label: '❌ تأكيد الرفض', cls: 'bg-amber-600 hover:bg-amber-700 text-white', over: { [key]: over }, extra: 0 });
+            }
+            const choice = await showImpactModal({
+                title: '❌ رفض جهاز مرتجع (مُصفّى)',
+                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) حسابه <span class="font-mono font-black text-emerald-700">${t.totalAmount.toLocaleString()} ج</span> هينزل من إجمالي التصفية ويتسجل جنبه ملاحظة المرتجع.${pt > 0 ? ` وعليه قطع غيار بـ <span class="font-mono font-black text-violet-700">${pt.toLocaleString()} ج</span>: تخصمها ولا لا؟` : ''} الأرقام تحت بتوريك اللي هيحصل قبل ما تأكد.`,
+                batchId: dev.settledBatch || 'batch_default',
+                options
+            });
+            if (choice === 'cancel') return;
+
+            const nowTs = Date.now();
+            try {
+                let keptKey = null;
+                if (choice === 'keep') keptKey = await addKeptPartsExpense(dev, key, 'مرتجع');
+                const upd = {
+                    returnedRejected: true,
+                    returnNote: cleanReason,
+                    returnedTimestamp: nowTs,
+                    onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,
+                    keptPartsExpenseKey: keptKey || null,
+                    updatedAt: nowTs
+                };
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog('رفض جهاز مرتجع ❌', dev, key, `سبب الرفض: ${cleanReason}${choice === 'keep' ? ' | قطع الغيار اتخصمت' : (pt > 0 ? ' | قطع الغيار من غير خصم' : '')}`);
+            } catch (err) {
+                alert("❌ تعذر تسجيل الرفض: " + err.message);
+            }
+        }
+
+        async function returnSettledToWork(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev || !dev.settled) return;
+            const t = calcDeviceTotals(dev);
+            const over = { settled: false, settledBatch: null, settledDate: null, settledTimestamp: null, status: 'pending', isFixed: false, rejectReason: '', returnedRejected: false, onHold: false };
+            const wasReturned = !!dev.returnedRejected;
+            const choice = await showImpactModal({
+                title: '🔧 رجوع الجهاز للعمل',
+                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيطلع من التصفية ويرجع «جاري العمل». ${wasReturned ? '' : `حسابه <span class="font-mono font-black text-emerald-700">${t.totalAmount.toLocaleString()} ج</span> هينزل من إجمالي التصفية ويتحسب في الشغل الحالي. `}${dev.keptPartsExpenseKey ? 'خصم القطع اللي اتسجل قبل كده هيتشال عشان ميتحسبش مرتين. ' : ''}الأرقام تحت بتوريك اللي هيحصل.`,
+                batchId: dev.settledBatch || 'batch_default',
+                options: [{ id: 'ok', short: 'بعد الرجوع', label: '🔧 تأكيد الرجوع للعمل', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white', over: { [key]: over }, extra: -(dev.keptPartsExpenseKey ? (() => { const r = expenseList().find(x => x._key === dev.keptPartsExpenseKey); return (r && !r.settled && !r.deleted) ? (parseFloat(r.cost) || 0) : 0; })() : 0) }]
+            });
+            if (choice !== 'ok') return;
+            const nowTs = Date.now();
+            try {
+                await reclaimKeptParts(dev);
+                const upd = {
+                    settled: false, settledBatch: null, settledDate: null, settledTimestamp: null,
+                    status: 'pending', isFixed: false, fixedTimestamp: null, rejectReason: '',
+                    returnedRejected: false, returnNote: '', returnedTimestamp: null,
+                    onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,
+                    keptPartsExpenseKey: null,
+                    updatedAt: nowTs
+                };
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog('رجوع للعمل 🔧 (من التصفية)', dev, key, 'الجهاز رجع جاري العمل');
+            } catch (err) {
+                alert("❌ تعذر الرجوع للعمل: " + err.message);
+            }
         }
 
         async function addKeptPartsExpense(dev, devKey, actionWord) {
@@ -3439,7 +3589,7 @@ function createSyncEngine(cfg) {
                     : (st === 'rejected' ? `<span class="status-pill pill-rejected shrink-0">❌ مرفوض</span>`
                     : (st === 'fixed' ? `<span class="status-pill pill-fixed shrink-0">✔️ تم الإصلاح</span>`
                     : `<span class="status-pill pill-pending shrink-0">⏳ جاري العمل</span>`));
-                const acct = st === 'settled' ? 'ملاحظة فقط' : (st === 'rejected' ? 'غير محتسب' : 'محتسب زي ما هو');
+                const acct = st === 'settled' ? 'مُصفّى: ارفض أو رجّعه' : (st === 'rejected' ? 'غير محتسب' : 'محتسب زي ما هو');
                 const mainBtns = (st === 'pending')
                     ? `<button type="button" onclick="toggleDeviceFixed('${key}')" class="col-span-2 bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">✔️ تم الإصلاح</button>
                        <button type="button" onclick="rejectRepairedDevice('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>`
@@ -3448,7 +3598,10 @@ function createSyncEngine(cfg) {
                        <button type="button" onclick="rejectRepairedDevice('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>`
                     : (st === 'rejected'
                     ? `<button type="button" onclick="toggleDeviceFixed('${key}')" class="col-span-2 bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">✔️ تم الإصلاح</button>`
-                    : ''));
+                    : (st === 'settled'
+                    ? `<button type="button" onclick="rejectSettledReturn('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>
+                       <button type="button" onclick="returnSettledToWork('${key}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">🔧 رجوع للعمل</button>`
+                    : '')));
                 const releaseSpan = (st === 'settled' || st === 'rejected') ? 'col-span-2' : 'col-span-2';
                 return `
                 <div onclick="openRepairedDetailsModal('${key}')" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 border-r-4 border-r-violet-500 hover:border-violet-300 transition cursor-pointer">
@@ -3520,14 +3673,25 @@ function createSyncEngine(cfg) {
                 ${__heldBtn}
             `;
 
+            const __retRej = (state === 'settled' && !!dev.returnedRejected);
             if (state === 'settled') {
                 rowStyleCls = 'row-settled';
-                if (dev.rejectReason) {
+                if (__retRej) {
+                    statusChip = `<span class="status-pill pill-rejected">↩️ مرتجع مرفوض</span>`;
+                } else if (dev.rejectReason) {
                     statusChip = `<span class="status-pill pill-rejected">❌ تم الرفض (مُصفّى)</span>`;
                 } else {
                     statusChip = `<span class="status-pill pill-settled">📦 مُصفّى</span>`;
                 }
                 actionButtons = __heldBtn;
+                if (isHeld(dev)) {
+                    actionButtons = `
+                        <button type="button" onclick="rejectSettledReturn('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ رفض</button>
+                        <button type="button" onclick="returnSettledToWork('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">🔧 رجوع للعمل</button>
+                        ${__heldBtn}`;
+                } else if (__retRej) {
+                    actionButtons = `<button type="button" onclick="returnSettledToWork('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">🔧 رجوع للعمل</button>`;
+                }
             } else if (state === 'rejected') {
                 rowStyleCls = 'row-rejected';
                 statusChip = `<span class="status-pill pill-rejected">❌ تم الرفض</span>`;
@@ -3561,14 +3725,15 @@ function createSyncEngine(cfg) {
                         ${receiveNoteTag}
                         ${rejectReasonTag}
                         ${suspendReasonTag}
+                        ${__retRej ? `<div class="mt-1.5 text-[11px] font-bold text-red-800 bg-red-100/90 border border-red-200 px-2.5 py-1 rounded-lg selectable">↩️ مرتجع مرفوض (خارج حساب التصفية)${dev.returnNote ? ': ' + escapeHtml(dev.returnNote) : ''}</div>` : ''}
                     </td>
-                    <td class="p-4 text-center font-mono font-black text-emerald-700 text-base">
+                    <td class="p-4 text-center font-mono font-black text-emerald-700 text-base ${__retRej ? 'line-through opacity-50' : ''}">
                         ${totalAmount.toLocaleString()} ج.م
                     </td>
                     <td class="p-4 text-right min-w-[190px]">
                         ${partsHtml}
                     </td>
-                    <td class="p-4 text-center font-mono font-black ${netRepair < 0 ? 'text-red-600' : 'text-amber-700'} text-base">
+                    <td class="p-4 text-center font-mono font-black ${netRepair < 0 ? 'text-red-600' : 'text-amber-700'} text-base ${__retRej ? 'line-through opacity-50' : ''}">
                         ${netRepair.toLocaleString()} ج.م
                     </td>
                     <td class="p-4 text-center font-mono text-[11px] text-slate-500 whitespace-nowrap" dir="ltr">
@@ -3968,7 +4133,9 @@ function createSyncEngine(cfg) {
                 let bWork = 0;
                 let bParts = 0;
 
+                let bReturned = 0;
                 batch.items.forEach(d => {
+                    if (d.returnedRejected) { bReturned++; return; }   /* v18: المرتجع المرفوض خارج الحساب */
                     const t = calcDeviceTotals(d);
                     bNet += t.netRepair;
                     bWork += t.totalAmount;
@@ -4030,7 +4197,7 @@ function createSyncEngine(cfg) {
                                 </div>
 
                                 <div class="text-xs font-black text-slate-500">
-                                    عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>
+                                    عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>${bReturned ? ` <span class="text-red-700">| منها ${bReturned} مرتجع مرفوض (خارج الحساب)</span>` : ''}
                                 </div>
                             </div>
                         </div>
@@ -4150,7 +4317,7 @@ function createSyncEngine(cfg) {
                     ? d.parts.map(p => `${p.name} (${p.price})`).join(' | ')
                     : '';
                 const st = getDeviceState(d);
-                const stateLabel = (isHeld(d) ? "⏸ معلق | " : "") + (st === 'settled' ? "مُصفّى" : (st === 'suspended' ? "" : (st === 'rejected' ? "تم الرفض" : (st === 'fixed' ? "تم الإصلاح" : "جاري العمل"))));
+                const stateLabel = (isHeld(d) ? "⏸ معلق | " : "") + (st === 'settled' ? (d.returnedRejected ? "مُصفّى (مرتجع مرفوض)" : "مُصفّى") : (st === 'suspended' ? "" : (st === 'rejected' ? "تم الرفض" : (st === 'fixed' ? "تم الإصلاح" : "جاري العمل"))));
                 const line = [
                     stateLabel,
                     d.settledBatch || "",
