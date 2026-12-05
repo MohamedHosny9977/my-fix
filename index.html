@@ -206,6 +206,11 @@
                 <span>🧾 الهوالك والمصروفات</span>
                 <span id="tabCountExpenses" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
             </button>
+
+            <button type="button" id="viewTabTrash" onclick="setActiveSectionTab('trash')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-slate-200">
+                <span>🗑️ سلة المحذوفات</span>
+                <span id="tabCountTrash" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
             </div>
             <div class="relative w-full xl:w-[28rem] flex items-center">
                 <input type="text" id="globalSearchInput" oninput="renderRepairedTable()" placeholder="🔎 بحث شامل في كل الأقسام (الاسم، الرقم، الجهاز، العطل، التكلفة، القطع)..." class="w-full p-3 pl-10 border-2 border-orange-300 rounded-2xl outline-none shadow-sm font-bold text-sm bg-orange-50/40 selectable focus:ring-2 focus:ring-orange-500 focus:bg-white">
@@ -481,6 +486,35 @@
 
                     <!-- حاوية المربعات المستقلة لكل عملية تصفية -->
                     <div id="settledBatchesContainer" class="space-y-6"></div>
+                </div>
+
+                <!-- قسم 6 (v15): سلة المحذوفات -->
+                <div id="sectionTrashPanel" class="hidden bg-white rounded-[35px] shadow-sm border border-slate-300 overflow-hidden">
+                    <div class="p-5 bg-slate-100 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3">
+                        <div class="relative w-full sm:w-[24rem] flex items-center">
+                            <input type="text" id="trashSearchInput" oninput="renderTrashTable()" placeholder="🔍 ابحث في سلة المحذوفات..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-slate-500">
+                            <button type="button" onclick="document.getElementById('trashSearchInput').value=''; renderTrashTable();" class="absolute left-2 text-slate-400 hover:text-red-500 text-xl font-bold w-8 h-8 flex items-center justify-center rounded-full transition">&times;</button>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <div id="trashStatsBadge" class="text-xs font-black text-slate-700 bg-white px-4 py-2.5 rounded-2xl border border-slate-300">السلة: 0 جهاز</div>
+                            <button type="button" onclick="emptyTrash()" class="bg-red-600 hover:bg-red-700 text-white px-5 py-3 rounded-2xl text-xs font-black transition shadow-lg border-b-4 border-red-800 active:border-b-0 active:translate-y-1">🔥 تفريغ السلة نهائيًا</button>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-right border-collapse">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
+                                    <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
+                                    <th class="p-4 text-right">الجهاز والعطل</th>
+                                    <th class="p-4 text-center">الحالة قبل الحذف</th>
+                                    <th class="p-4 text-center">تاريخ الاستلام</th>
+                                    <th class="p-4 text-center">اتحذف في</th>
+                                    <th class="p-4 text-center">إجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="trashTableBody" class="divide-y divide-slate-200"></tbody>
+                        </table>
+                    </div>
                 </div>
 
             </div>
@@ -814,9 +848,11 @@
 
         const LOCAL_DEVICES_KEY = 'RepairedDevices_Standalone_Cache';
         const LOCAL_LOGS_KEY = 'RepairedLogs_Standalone_Cache';
+        const LOCAL_TRASH_KEY = 'RepairedTrash_Standalone_Cache';   /* v15: سلة المحذوفات */
 
         let repairedDevices = [];
         let repairedLogs = [];
+        let trashedDevices = [];
         let editingDeviceKey = null;
         let viewingDeviceKey = null;
         let isInitialLogsLoad = true;
@@ -841,18 +877,21 @@
             const rejectedPanel = document.getElementById('sectionRejectedPanel');
             const settledPanel = document.getElementById('sectionSettledPanel');
             const expensesPanel = document.getElementById('sectionExpensesPanel');
+            const trashPanel = document.getElementById('sectionTrashPanel');
 
             if (pendingPanel) pendingPanel.classList.toggle('hidden', tabName !== 'pending');
             if (fixedPanel) fixedPanel.classList.toggle('hidden', tabName !== 'fixed');
             if (rejectedPanel) rejectedPanel.classList.toggle('hidden', tabName !== 'rejected');
             if (settledPanel) settledPanel.classList.toggle('hidden', tabName !== 'settled');
             if (expensesPanel) expensesPanel.classList.toggle('hidden', tabName !== 'expenses');
+            if (trashPanel) trashPanel.classList.toggle('hidden', tabName !== 'trash');
 
             const btnPending = document.getElementById('viewTabPending');
             const btnFixed = document.getElementById('viewTabFixed');
             const btnRejected = document.getElementById('viewTabRejected');
             const btnSettled = document.getElementById('viewTabSettled');
             const btnExpenses = document.getElementById('viewTabExpenses');
+            const btnTrash = document.getElementById('viewTabTrash');
 
             if (btnPending) {
                 btnPending.className = tabName === 'pending'
@@ -881,8 +920,15 @@
                     : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-violet-50 hover:text-violet-900";
             }
 
+            if (btnTrash) {
+                btnTrash.className = tabName === 'trash'
+                    ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-700 text-white shadow-md"
+                    : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-slate-200";
+            }
+
             renderRepairedTable();
             renderExpenses();
+            renderTrashTable();
         }
 
         function fixPhone(ph) {
@@ -1891,6 +1937,7 @@ function createSyncEngine(cfg) {
 
             repairedDevices = [];
             repairedLogs = [];
+            try { trashedDevices = JSON.parse(localStorage.getItem(LOCAL_TRASH_KEY) || '[]') || []; } catch (e) { trashedDevices = []; }
             // استرجاع الكاش المحلي (اللي لسه ما اتزامنش) قبل ما نستنى فايرباس
             try {
                 (SYNC.cacheDump ? SYNC.cacheDump(DEVICES_PATH) : []).forEach(function (r) { if (r && r.data) { var c = Object.assign({}, r.data); delete c._key; c._key = r.key; repairedDevices.push(c); } });
@@ -1901,9 +1948,11 @@ function createSyncEngine(cfg) {
 
             devRef.on('child_added', (snap) => {
                 const item = snap.val();
-                if (!item || item.deleted) return;
+                if (!item) return;
                 item._key = snap.key;
-                if (!repairedDevices.some(d => d._key === snap.key)) {
+                if (item.deleted) {
+                    if (!trashedDevices.some(d => d._key === snap.key)) trashedDevices.push(item);
+                } else if (!repairedDevices.some(d => d._key === snap.key)) {
                     repairedDevices.push(item);
                 }
                 persistAndRender();
@@ -1912,10 +1961,14 @@ function createSyncEngine(cfg) {
             devRef.on('child_changed', (snap) => {
                 const item = snap.val();
                 if (!item) return;
+                item._key = snap.key;
                 if (item.deleted) {
                     repairedDevices = repairedDevices.filter(d => d._key !== snap.key);
+                    const ti = trashedDevices.findIndex(d => d._key === snap.key);
+                    if (ti !== -1) trashedDevices[ti] = item;
+                    else trashedDevices.push(item);
                 } else {
-                    item._key = snap.key;
+                    trashedDevices = trashedDevices.filter(d => d._key !== snap.key);
                     const idx = repairedDevices.findIndex(d => d._key === snap.key);
                     if (idx !== -1) repairedDevices[idx] = item;
                     else repairedDevices.push(item);
@@ -1929,6 +1982,7 @@ function createSyncEngine(cfg) {
 
             devRef.on('child_removed', (snap) => {
                 repairedDevices = repairedDevices.filter(d => d._key !== snap.key);
+                trashedDevices = trashedDevices.filter(d => d._key !== snap.key);
                 persistAndRender();
                 if (viewingDeviceKey === snap.key) closeRepairedDetailsModal();
             });
@@ -1964,7 +2018,19 @@ function createSyncEngine(cfg) {
             });
 
             logRef.once('value', () => { isInitialLogsLoad = false; __nodeLoaded(); });
-            devRef.once('value', () => { __nodeLoaded(); });
+            devRef.once('value', (snap) => {
+                try {
+                    const all = (snap && snap.val && snap.val()) || {};
+                    const keys = Object.keys(all);
+                    if (keys.length) {
+                        const fresh = [];
+                        keys.forEach(k => { const v = all[k]; if (v && v.deleted) { v._key = k; fresh.push(v); } });
+                        trashedDevices = fresh;
+                        persistAndRender();
+                    }
+                } catch (e) {}
+                __nodeLoaded();
+            });
 
             devRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
             logRef.on('value', () => {}, (err) => { console.warn('Firebase read error:', err); activateSupabaseFallback(); });
@@ -1984,6 +2050,7 @@ function createSyncEngine(cfg) {
         function persistAndRender() {
             if (!__dataLoaded) { renderAll(); return; }
             localStorage.setItem(LOCAL_DEVICES_KEY, JSON.stringify(repairedDevices));
+            try { localStorage.setItem(LOCAL_TRASH_KEY, JSON.stringify(trashedDevices)); } catch (e) {}
             try { localStorage.setItem('repaired_cache_ts', String(Date.now())); } catch (e) {}
             localStorage.setItem(LOCAL_LOGS_KEY, JSON.stringify(repairedLogs));
             renderAll();
@@ -2375,6 +2442,7 @@ function createSyncEngine(cfg) {
             updateDatalists();
             renderRepairedTable();
             renderExpenses();
+            renderTrashTable();
             renderActivityFeed();
             refreshOpenViews();
             if (__loadState !== 'ok') { try { __paintState(); } catch (e) {} }   /* v7: الأرقام تفضل "—" طول ما الحالة مش ok */
@@ -2992,16 +3060,122 @@ function createSyncEngine(cfg) {
         async function deleteRepairedDevice(key) {
             const dev = repairedDevices.find(d => d && d._key === key);
             if (!dev) return;
-            if (!confirm(`هل أنت متأكد من حذف سجل جهاز (${dev.deviceModel}) لصاحبه (${dev.ownerName})؟`)) return;
+            if (!confirm(`هيتم نقل سجل جهاز (${dev.deviceModel}) لصاحبه (${dev.ownerName}) إلى سلة المحذوفات.\nمش بيتشال نهائيًا، وتقدر ترجّعه من السلة في أي وقت.`)) return;
 
             try {
-                const upd = { deleted: true, updatedAt: Date.now() };
+                const nowTs = Date.now();
+                const upd = { deleted: true, deletedAt: nowTs, updatedAt: nowTs };
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
-                await pushLog('حذف سجل جهاز 🗑️', dev, key);
+                await pushLog('نقل لسلة المحذوفات 🗑️', dev, key);
             } catch (err) {
                 alert("❌ تعذر الحذف: " + err.message);
             }
+        }
+
+        /* v15: تنسيق مختصر للتاريخ والوقت */
+        function fmtShort(ms) {
+            try {
+                const d = new Date(ms);
+                return d.toLocaleDateString('ar-EG') + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+            } catch (e) { return new Date(ms).toLocaleString('ar-EG'); }
+        }
+
+        /* ================= v15: سلة المحذوفات ================= */
+        function trashListSorted() {
+            return trashedDevices
+                .filter(d => d && d.deleted)
+                .slice()
+                .sort((a, b) => (__tsNum(b.deletedAt) || __tsNum(b.updatedAt) || __tsNum(b.timestamp)) -
+                                (__tsNum(a.deletedAt) || __tsNum(a.updatedAt) || __tsNum(a.timestamp)));
+        }
+
+        function renderTrashTable() {
+            const tbody = document.getElementById('trashTableBody');
+            const badge = document.getElementById('trashStatsBadge');
+            const tabCount = document.getElementById('tabCountTrash');
+            const list = trashListSorted();
+            if (tabCount) tabCount.innerText = list.length;
+            if (!tbody) return;
+            const q = (document.getElementById('trashSearchInput')?.value || '').toLowerCase().trim();
+            const shown = !q ? list : list.filter(d => `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.rejectReason || ''}`.toLowerCase().includes(q));
+            if (badge) badge.innerText = `السلة: ${shown.length} جهاز`;
+            if (!shown.length) {
+                tbody.innerHTML = `<tr><td colspan="6" class="p-10 text-center text-slate-400 font-bold">سلة المحذوفات فاضية</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = shown.map(d => {
+                const key = escapeJsStr(d._key);
+                const st = getDeviceState(d);
+                const stLabel = st === 'settled' ? 'مُصفّى' : (st === 'rejected' ? 'تم الرفض' : (st === 'fixed' ? 'تم الإصلاح' : 'جاري العمل'));
+                const pillCls = st === 'settled' ? 'pill-settled' : (st === 'rejected' ? 'pill-rejected' : (st === 'fixed' ? 'pill-fixed' : 'pill-pending'));
+                const delTs = __tsNum(d.deletedAt) || __tsNum(d.updatedAt);
+                const t = calcDeviceTotals(d);
+                return `
+                <tr class="device-row-card row-settled align-top">
+                    <td class="p-4 text-right">
+                        <div class="font-black text-slate-800 text-sm selectable">${escapeHtml(d.ownerName || '')}</div>
+                        <div class="text-xs text-slate-500 font-mono selectable" dir="ltr">${escapeHtml(d.ownerPhone || 'بدون رقم')}</div>
+                    </td>
+                    <td class="p-4 text-right">
+                        <div class="font-black text-slate-800 text-sm selectable">📱 ${escapeHtml(d.deviceModel || '')}</div>
+                        <div class="text-xs text-slate-600 mt-1 selectable">${escapeHtml(d.issueDesc || '')}</div>
+                    </td>
+                    <td class="p-4 text-center">
+                        <span class="status-pill ${pillCls}">${stLabel}</span>
+                        <div class="text-[11px] font-mono text-slate-500 mt-1">${t.netRepair.toLocaleString()} ج.م</div>
+                    </td>
+                    <td class="p-4 text-center font-mono text-[11px] text-slate-500 whitespace-nowrap" dir="ltr">${escapeHtml(d.date || '')}</td>
+                    <td class="p-4 text-center font-mono text-[11px] text-slate-500">${delTs ? escapeHtml(fmtShort(delTs)) : '—'}</td>
+                    <td class="p-4 text-center whitespace-nowrap min-w-[180px]">
+                        <div class="flex flex-wrap items-center justify-center gap-1.5">
+                            <button type="button" onclick="restoreDeviceFromTrash('${key}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition">♻️ استرجاع</button>
+                            <button type="button" onclick="purgeTrashItem('${key}')" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition">🔥 حذف نهائي</button>
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        async function restoreDeviceFromTrash(key) {
+            const dev = trashedDevices.find(d => d && d._key === key);
+            if (!dev) return;
+            try {
+                const nowTs = Date.now();
+                const upd = { deleted: false, deletedAt: null, updatedAt: nowTs };
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog('استرجاع من سلة المحذوفات ♻️', dev, key);
+            } catch (err) {
+                alert("❌ تعذر الاسترجاع: " + err.message);
+            }
+        }
+
+        async function purgeTrashItem(key, silent) {
+            const dev = trashedDevices.find(d => d && d._key === key);
+            if (!dev) return false;
+            try {
+                await database.ref(`${DEVICES_PATH}/${key}`).remove();
+                return true;
+            } catch (err) {
+                if (!silent) alert("❌ تعذر الحذف النهائي: " + err.message);
+                return false;
+            }
+        }
+
+        async function emptyTrash() {
+            const list = trashListSorted();
+            if (!list.length) { alert('سلة المحذوفات فاضية بالفعل.'); return; }
+            if (!confirm(`هيتم حذف ${list.length} جهاز من سلة المحذوفات نهائيًا ومش هينفع ترجعهم.\nمتأكد؟`)) return;
+            let done = 0;
+            for (const d of list) {
+                const ok = await purgeTrashItem(d._key, true);
+                if (ok) done++;
+            }
+            try {
+                await pushLog('تفريغ سلة المحذوفات 🗑️', { ownerName: 'سلة المحذوفات', ownerPhone: '', deviceModel: `${done} جهاز`, parts: [], partsTotal: 0, repairCost: 0, netRepair: 0, totalAmount: 0 }, '', `${done} من ${list.length} اتحذفوا نهائيًا`);
+            } catch (e) {}
+            if (done < list.length) alert(`اتحذف ${done} من ${list.length}. الباقي حصلت مشكلة في حذفه.`);
         }
 
         function buildDeviceRowHTML(dev, forceState = null) {
@@ -3013,6 +3187,19 @@ function createSyncEngine(cfg) {
 
             const safeKey = escapeJsStr(dev._key);
             const state = forceState || getDeviceState(dev);
+
+            /* v15: وقت الإصلاح يظهر تحت تاريخ الاستلام (قائمة تم الإصلاح) */
+            let fixedAtTag = '';
+            if (state === 'fixed') {
+                const __ft = __tsNum(dev.fixedTimestamp);
+                const __ut = __tsNum(dev.updatedAt);
+                const __ct = __tsNum(dev.timestamp);
+                if (__ft) {
+                    fixedAtTag = `<div class="mt-1 text-[10px] font-black text-emerald-700 leading-tight" dir="rtl">⏱ تم الإصلاح<br><span class="whitespace-nowrap">${escapeHtml(fmtShort(__ft))}</span></div>`;
+                } else if (__ut && __ut !== __ct) {
+                    fixedAtTag = `<div class="mt-1 text-[10px] font-bold text-slate-500 leading-tight" dir="rtl">⏱ آخر تحديث<br><span class="whitespace-nowrap">${escapeHtml(fmtShort(__ut))}</span></div>`;
+                }
+            }
 
             const receiveNoteTag = dev.receiveNotes
                 ? `<div class="mt-1.5 text-[11px] font-bold text-amber-900 bg-amber-100/80 border border-amber-200 px-2.5 py-1 rounded-lg selectable">📌 ملاحظة الاستلام: ${escapeHtml(dev.receiveNotes)}</div>`
@@ -3079,6 +3266,7 @@ function createSyncEngine(cfg) {
                     </td>
                     <td class="p-4 text-center font-mono text-[11px] text-slate-500 whitespace-nowrap" dir="ltr">
                         ${escapeHtml(dev.date || '')}
+                        ${fixedAtTag}
                     </td>
                     <td onclick="event.stopPropagation()" class="p-4 text-center whitespace-nowrap">
                         <div class="flex flex-wrap items-center justify-center gap-1.5">
@@ -3235,6 +3423,16 @@ function createSyncEngine(cfg) {
             } catch (e) { console.warn('settle expenses', e); }
         }
 
+        /* v15: تحويل أي قيمة وقت (رقم أو نص) لميلي ثانية */
+        function __tsNum(v) {
+            if (v === null || v === undefined || v === '') return 0;
+            if (typeof v === 'number') return isFinite(v) ? v : 0;
+            const n = Number(v);
+            if (isFinite(n) && n > 0) return n;
+            const pr = Date.parse(String(v));
+            return isFinite(pr) ? pr : 0;
+        }
+
         function renderRepairedTable() {
             const pendingTbody = document.getElementById('pendingTableBody');
             const fixedTbody = document.getElementById('fixedTableBody');
@@ -3261,7 +3459,19 @@ function createSyncEngine(cfg) {
                 return hay.includes(query);
             };
 
-            const sortByNewest = (a, b) => (b.timestamp || 0) - (a.timestamp || 0);
+            /* v15: الترتيب حسب آخر حركة على الجهاز (إنشاء / تعديل / إصلاح / رفض) — الأحدث فوق */
+            const lastActivityTs = (d) => Math.max(
+                __tsNum(d && d.updatedAt),
+                __tsNum(d && d.fixedTimestamp),
+                __tsNum(d && d.rejectedTimestamp),
+                __tsNum(d && d.settledTimestamp),
+                __tsNum(d && d.timestamp)
+            );
+            const sortByNewest = (a, b) => {
+                const diff = lastActivityTs(b) - lastActivityTs(a);
+                if (diff) return diff;
+                return __tsNum(b && b.timestamp) - __tsNum(a && a.timestamp);
+            };
 
             const allPending = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'pending').sort(sortByNewest);
             const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed').sort(sortByNewest);
@@ -3275,6 +3485,7 @@ function createSyncEngine(cfg) {
             const fPanel = document.getElementById('sectionFixedPanel');
             const rPanel = document.getElementById('sectionRejectedPanel');
             const sPanel = document.getElementById('sectionSettledPanel');
+            const trPanel = document.getElementById('sectionTrashPanel');
 
             if (qGlobal) {
                 if (globalPanel) globalPanel.classList.remove('hidden');
@@ -3282,6 +3493,7 @@ function createSyncEngine(cfg) {
                 if (fPanel) fPanel.classList.add('hidden');
                 if (rPanel) rPanel.classList.add('hidden');
                 if (sPanel) sPanel.classList.add('hidden');
+                if (trPanel) trPanel.classList.add('hidden');
                 const globalMatcher = makeMatcher(qGlobal);
                 const gPending = allPending.filter(globalMatcher);
                 const gFixed = allFixed.filter(globalMatcher);
@@ -3300,6 +3512,7 @@ function createSyncEngine(cfg) {
                 if (fPanel) fPanel.classList.toggle('hidden', activeSectionTab !== 'fixed');
                 if (rPanel) rPanel.classList.toggle('hidden', activeSectionTab !== 'rejected');
                 if (sPanel) sPanel.classList.toggle('hidden', activeSectionTab !== 'settled');
+                if (trPanel) trPanel.classList.toggle('hidden', activeSectionTab !== 'trash');
             }
 
             const filteredPending = allPending.filter(makeMatcher(qPending));
