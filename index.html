@@ -553,7 +553,7 @@
                         <span id="suspendedChevron" class="text-[10px] text-slate-400 font-black">«</span>
                     </button>
                     <div id="suspendedBody" class="flex-1 flex flex-col min-h-0">
-                        <div class="px-3 py-2 bg-violet-50 border-b border-violet-100 text-[10px] font-black text-violet-800 text-center shrink-0 leading-relaxed">مش محتسبة في الإجماليات لحد ما ترجعها «تم الإصلاح»</div>
+                        <div class="px-3 py-2 bg-violet-50 border-b border-violet-100 text-[10px] font-black text-violet-800 text-center shrink-0 leading-relaxed">ملاحظات للأجهزة المعلقة. الحسابات بتفضل زي ما هي</div>
                         <div id="suspendedList" class="custom-scrollbar overflow-y-auto p-3 bg-slate-50/50 flex-1 space-y-2"></div>
                     </div>
                 </div>
@@ -1003,9 +1003,17 @@
             return { partsTotal, netRepair, totalAmount };
         }
 
+        /* v17: التعليق علامة/ملاحظة فوق الجهاز، مبتغيرش حالته ولا حسابه */
+        function isHeld(dev) {
+            return !!(dev && !dev.deleted && (dev.onHold === true || dev.status === 'suspended'));
+        }
+
         function getDeviceState(dev) {
             if (dev?.settled) return 'settled';
-            if (dev?.status === 'suspended') return 'suspended';   /* v16: معلق */
+            if (dev?.status === 'suspended') {   /* v16 قديم: نحوله لحالته الأصلية + علامة تعليق (v17) */
+                const __p = dev.suspendPrevStatus;
+                return __p === 'fixed' ? 'fixed' : (__p === 'rejected' ? 'rejected' : 'pending');
+            }
             if (dev?.status === 'rejected' || !!dev?.rejectReason) return 'rejected';
             if (dev?.isFixed || dev?.status === 'fixed') return 'fixed';
             return 'pending';
@@ -2682,9 +2690,11 @@ function createSyncEngine(cfg) {
                     status: nextFixedState ? 'fixed' : 'pending',
                     rejectReason: nextFixedState ? '' : (dev.rejectReason || ''),
                     fixedTimestamp: nextFixedState ? nowTs : null,
-                    suspendReason: '', suspendedAt: null, suspendPrevStatus: null,   /* v16 */
+                    onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,   /* v16/v17 */
+                    keptPartsExpenseKey: null,
                     updatedAt: nowTs
                 };
+                await reclaimKeptParts(dev);   /* v17 */
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
 
@@ -2710,6 +2720,12 @@ function createSyncEngine(cfg) {
                 return;
             }
 
+            /* v17: لو الجهاز معلق وعليه قطع غيار، اسأل: تسيب القطع مخصومة ولا تلغيها */
+            let __keptKey = null;
+            const __pChoice = await askKeptPartsChoice(dev, 'رفض');
+            if (__pChoice === 'cancel') return;
+            if (__pChoice === 'keep') __keptKey = await addKeptPartsExpense(dev, key, 'مرفوض');
+
             const nowTs = Date.now();
 
             try {
@@ -2718,9 +2734,10 @@ function createSyncEngine(cfg) {
                     isFixed: false,
                     rejectReason: cleanReason,
                     rejectedTimestamp: nowTs,
-                    suspendReason: '', suspendedAt: null, suspendPrevStatus: null,   /* v16 */
+                    onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,   /* v16/v17 */
                     updatedAt: nowTs
                 };
+                if (__keptKey) upd.keptPartsExpenseKey = __keptKey;
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
 
@@ -2815,7 +2832,7 @@ function createSyncEngine(cfg) {
             const statusBadge = state === 'settled'
                 ? `<span class="status-pill pill-settled">📦 مُصفّى</span>`
                 : (state === 'suspended'
-                    ? `<span class="status-pill pill-suspended">⏸ معلق (مش محتسب)</span>`
+                    ? ``
                     : (state === 'rejected'
                     ? `<span class="status-pill pill-rejected">❌ تم الرفض</span>`
                     : (state === 'fixed'
@@ -2845,7 +2862,7 @@ function createSyncEngine(cfg) {
                    </div>`
                 : '';
 
-            const suspendReasonBlock = (state === 'suspended' && dev.suspendReason)
+            const suspendReasonBlock = (isHeld(dev) && dev.suspendReason)
                 ? `<div class="bg-violet-50 p-3.5 rounded-2xl border border-violet-200">
                     <div class="text-[11px] text-violet-800 font-black mb-1">⏸ سبب التعليق</div>
                     <div class="font-bold text-sm text-violet-950 selectable">${escapeHtml(dev.suspendReason)}</div>
@@ -3116,9 +3133,16 @@ function createSyncEngine(cfg) {
             if (!dev) return;
             if (!confirm(`هيتم نقل سجل جهاز (${dev.deviceModel}) لصاحبه (${dev.ownerName}) إلى سلة المحذوفات.\nمش بيتشال نهائيًا، وتقدر ترجّعه من السلة في أي وقت.`)) return;
 
+            /* v17: جهاز معلق وعليه قطع غيار: تسيب القطع مخصومة ولا تلغيها */
+            let __keptKey = null;
+            const __pChoice = await askKeptPartsChoice(dev, 'حذف');
+            if (__pChoice === 'cancel') return;
+            if (__pChoice === 'keep') __keptKey = await addKeptPartsExpense(dev, key, 'محذوف');
+
             try {
                 const nowTs = Date.now();
                 const upd = { deleted: true, deletedAt: nowTs, updatedAt: nowTs };
+                if (__keptKey) upd.keptPartsExpenseKey = __keptKey;
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('نقل لسلة المحذوفات 🗑️', dev, key);
@@ -3197,6 +3221,11 @@ function createSyncEngine(cfg) {
             try {
                 const nowTs = Date.now();
                 const upd = { deleted: false, deletedAt: null, updatedAt: nowTs };
+                const __stR = getDeviceState(dev);
+                if (dev.keptPartsExpenseKey && (__stR === 'pending' || __stR === 'fixed')) {   /* v17: القطع رجعت تتحسب مع الجهاز */
+                    await reclaimKeptParts(dev);
+                    upd.keptPartsExpenseKey = null;
+                }
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('استرجاع من سلة المحذوفات ♻️', dev, key);
@@ -3232,10 +3261,11 @@ function createSyncEngine(cfg) {
             if (done < list.length) alert(`اتحذف ${done} من ${list.length}. الباقي حصلت مشكلة في حذفه.`);
         }
 
-        /* ================= v16: تعليق الجهاز (مسودة جانبية) ================= */
+        /* ================= v16/v17: تعليق الجهاز (مسودة جانبية) ================= */
+        /* v17: التعليق ملاحظة فوق الجهاز. حالته وحسابه وقطع غياره زي ما هي. */
         function suspendedListSorted() {
             return repairedDevices
-                .filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'suspended')
+                .filter(d => d && isHeld(d))
                 .slice()
                 .sort((a, b) => (__tsNum(b.suspendedAt) || __tsNum(b.updatedAt) || __tsNum(b.timestamp)) -
                                 (__tsNum(a.suspendedAt) || __tsNum(a.updatedAt) || __tsNum(a.timestamp)));
@@ -3275,11 +3305,11 @@ function createSyncEngine(cfg) {
         async function suspendDevice(key) {
             const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
             if (!dev) return;
+            if (isHeld(dev)) { scrollToSuspendedPanel(); return; }
             const st = getDeviceState(dev);
-            if (st === 'settled') { alert('الجهاز ده متصفّى، مش بينفع يتعلق.'); return; }
-            if (st === 'suspended') { scrollToSuspendedPanel(); return; }
 
-            const reason = prompt("اكتب سبب تعليق الجهاز (هيظهر في قائمة المعلقة):", dev.suspendReason || "");
+            const hint = st === 'settled' ? "ملاحظة فقط، مفيش تأثير على الحسابات." : (st === 'rejected' ? "ملاحظة فقط." : "حسابه وقطع غياره زي ما هي.");
+            const reason = prompt("اكتب سبب تعليق الجهاز (هيظهر في قائمة المعلقة).\n" + hint, dev.suspendReason || "");
             if (reason === null) return;
             const cleanReason = reason.trim();
             if (!cleanReason) { alert("⚠️ يرجى كتابة سبب التعليق!"); return; }
@@ -3287,14 +3317,13 @@ function createSyncEngine(cfg) {
             const nowTs = Date.now();
             try {
                 const upd = {
-                    status: 'suspended',
-                    isFixed: false,
-                    suspendPrevStatus: (st === 'fixed' ? 'fixed' : (st === 'rejected' ? 'rejected' : 'pending')),
+                    onHold: true,
+                    suspendPrevStatus: st,
                     suspendReason: cleanReason,
                     suspendedAt: nowTs,
                     updatedAt: nowTs
                 };
-                suspendedPanelPref = true;   /* v16: افتح قائمة المعلقة عشان تشوف الجهاز */
+                suspendedPanelPref = true;   /* افتح قائمة المعلقة عشان تشوف الجهاز */
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('تعليق الجهاز ⏸', dev, key, `سبب التعليق: ${cleanReason}`);
@@ -3303,29 +3332,86 @@ function createSyncEngine(cfg) {
             }
         }
 
-        async function restoreSuspendedDevice(key, target) {
+        /* إلغاء التعليق: الجهاز يفضل في حالته زي ما هو */
+        async function releaseHold(key) {
             const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
             if (!dev) return;
-            const dest = target || (dev.suspendPrevStatus || 'pending');
             const nowTs = Date.now();
-            const clear = { suspendReason: '', suspendedAt: null, suspendPrevStatus: null, updatedAt: nowTs };
+            const upd = { onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null, updatedAt: nowTs };
+            if (dev.status === 'suspended') {   /* v16 قديم */
+                const stv = getDeviceState(dev);
+                upd.status = stv;
+                upd.isFixed = (stv === 'fixed');
+            }
             try {
-                let upd;
-                if (dest === 'fixed') {
-                    const prevFixedTs = __tsNum(dev.fixedTimestamp);   /* نحافظ على وقت الإصلاح الأصلي لو موجود */
-                    upd = Object.assign({}, clear, { status: 'fixed', isFixed: true, fixedTimestamp: prevFixedTs || nowTs, rejectReason: '' });
-                } else if (dest === 'rejected') {
-                    const prevRejTs = __tsNum(dev.rejectedTimestamp);
-                    upd = Object.assign({}, clear, { status: 'rejected', isFixed: false, rejectedTimestamp: prevRejTs || nowTs });
-                } else {
-                    upd = Object.assign({}, clear, { status: 'pending', isFixed: false, fixedTimestamp: null });
-                }
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
-                await pushLog(dest === 'fixed' ? 'تم الإصلاح ✔️' : (dest === 'rejected' ? 'تم الرفض ❌' : 'رجوع لجاري العمل ⏳'), dev, key, 'خروج من التعليق');
+                await pushLog('إلغاء التعليق ⏸', dev, key, 'الجهاز فضل في حالته');
             } catch (err) {
-                alert("❌ تعذر استرجاع الجهاز: " + err.message);
+                alert("❌ تعذر إلغاء التعليق: " + err.message);
             }
+        }
+
+        /* ===== v17: رفض/حذف جهاز معلق عليه قطع غيار: تسيب حسابها مخصوم ولا تلغيه ===== */
+        function askKeptPartsChoice(dev, actionWord) {
+            return new Promise(resolve => {
+                try {
+                    if (!isHeld(dev) || dev.settled) return resolve('none');
+                    const st = getDeviceState(dev);
+                    if (st !== 'pending' && st !== 'fixed') return resolve('none');
+                    const pt = calcDeviceTotals(dev).partsTotal;
+                    if (!(pt > 0)) return resolve('none');
+                    const wrap = document.createElement('div');
+                    wrap.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm';
+                    wrap.innerHTML = `
+                        <div class="bg-white rounded-[28px] shadow-2xl border border-violet-200 max-w-md w-full p-6 text-right" dir="rtl">
+                            <div class="text-lg font-black text-slate-800 mb-1">⏸ جهاز معلق عليه قطع غيار</div>
+                            <div class="text-sm font-bold text-slate-600 mb-4 leading-relaxed">الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيتعمله ${escapeHtml(actionWord)}. قطع الغيار اللي عليه بـ <span class="font-mono font-black text-violet-700">${pt.toLocaleString()} ج</span>. تسيب حسابها مخصوم ولا تلغيه؟</div>
+                            <div class="flex flex-col gap-2">
+                                <button type="button" data-c="keep" class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-3 rounded-2xl text-sm font-black transition shadow-sm">سيب حساب القطع مخصوم (يتسجل في الهوالك والمصروفات)</button>
+                                <button type="button" data-c="remove" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 px-4 py-3 rounded-2xl text-sm font-black transition">الغِ حساب القطع من الحسابات</button>
+                                <button type="button" data-c="cancel" class="text-slate-500 hover:text-slate-700 px-4 py-2 rounded-2xl text-xs font-bold transition">إلغاء العملية</button>
+                            </div>
+                        </div>`;
+                    wrap.addEventListener('click', e => {
+                        const c = e.target && e.target.getAttribute && e.target.getAttribute('data-c');
+                        if (!c) return;
+                        try { wrap.remove(); } catch (x) {}
+                        resolve(c);
+                    });
+                    document.body.appendChild(wrap);
+                } catch (e) { resolve('none'); }
+            });
+        }
+
+        async function addKeptPartsExpense(dev, devKey, actionWord) {
+            const pt = calcDeviceTotals(dev).partsTotal;
+            if (!(pt > 0)) return null;
+            const key = 'exp_' + Date.now() + '_' + Math.floor(Math.random() * 900 + 100);
+            const rec = {
+                type: 'expense',
+                name: `قطع غيار جهاز ${dev.deviceModel || ''} - ${dev.ownerName || ''} (${actionWord})`,
+                cost: pt,
+                date: new Date().toLocaleString('ar-EG'), timestamp: Date.now(),
+                archived: false, settled: false, settledBatch: null, settledTimestamp: null,
+                fromDeviceKey: devKey,
+                updatedAt: Date.now()
+            };
+            await database.ref(`${LOGS_PATH}/${key}`).set(rec);
+            try { renderExpenses(); } catch (e) {}
+            return key;
+        }
+
+        /* لو الجهاز رجع يتحسب بقطعه، نشيل مصروف القطع اللي اتسجل عشان ميتحسبش مرتين */
+        async function reclaimKeptParts(dev) {
+            try {
+                const k = dev && dev.keptPartsExpenseKey;
+                if (!k) return;
+                const rec = expenseList().find(x => x._key === k);
+                if (!rec || rec.settled) return;
+                await database.ref(`${LOGS_PATH}/${k}`).update({ deleted: true, archived: true, updatedAt: Date.now() });
+                try { renderExpenses(); } catch (e) {}
+            } catch (e) {}
         }
 
         function renderSuspendedPanel() {
@@ -3340,7 +3426,7 @@ function createSyncEngine(cfg) {
             if (!listEl) return;
 
             if (!list.length) {
-                listEl.innerHTML = `<div class="text-center text-[11px] text-slate-400 font-bold px-3 py-10 leading-relaxed">مفيش أجهزة معلقة<br><span class="text-[10px] font-bold text-slate-300">أي جهاز تعلقه هيظهر هنا، ومش هيتحسب في الإجماليات.</span></div>`;
+                listEl.innerHTML = `<div class="text-center text-[11px] text-slate-400 font-bold px-3 py-10 leading-relaxed">مفيش أجهزة معلقة<br><span class="text-[10px] font-bold text-slate-300">أي جهاز تعلقه هيظهر هنا للملاحظة. حسابه بيفضل زي ما هو.</span></div>`;
                 return;
             }
 
@@ -3348,25 +3434,39 @@ function createSyncEngine(cfg) {
                 const key = escapeJsStr(d._key);
                 const t = calcDeviceTotals(d);
                 const at = __tsNum(d.suspendedAt) || __tsNum(d.updatedAt);
-                const backLabel = (d.suspendPrevStatus === 'fixed') ? '↩️ رجوع للإصلاح' : (d.suspendPrevStatus === 'rejected' ? '↩️ رجوع للمرفوض' : '↩️ رجوع للعمل');
+                const st = getDeviceState(d);
+                const stChip = st === 'settled' ? `<span class="status-pill pill-settled shrink-0">📦 مُصفّى</span>`
+                    : (st === 'rejected' ? `<span class="status-pill pill-rejected shrink-0">❌ مرفوض</span>`
+                    : (st === 'fixed' ? `<span class="status-pill pill-fixed shrink-0">✔️ تم الإصلاح</span>`
+                    : `<span class="status-pill pill-pending shrink-0">⏳ جاري العمل</span>`));
+                const acct = st === 'settled' ? 'ملاحظة فقط' : (st === 'rejected' ? 'غير محتسب' : 'محتسب زي ما هو');
+                const mainBtns = (st === 'pending')
+                    ? `<button type="button" onclick="toggleDeviceFixed('${key}')" class="col-span-2 bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">✔️ تم الإصلاح</button>
+                       <button type="button" onclick="rejectRepairedDevice('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>`
+                    : (st === 'fixed'
+                    ? `<button type="button" onclick="toggleDeviceFixed('${key}')" class="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-2 py-1.5 rounded-xl text-[11px] font-black transition">⏳ جاري العمل</button>
+                       <button type="button" onclick="rejectRepairedDevice('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>`
+                    : (st === 'rejected'
+                    ? `<button type="button" onclick="toggleDeviceFixed('${key}')" class="col-span-2 bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">✔️ تم الإصلاح</button>`
+                    : ''));
+                const releaseSpan = (st === 'settled' || st === 'rejected') ? 'col-span-2' : 'col-span-2';
                 return `
                 <div onclick="openRepairedDetailsModal('${key}')" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 border-r-4 border-r-violet-500 hover:border-violet-300 transition cursor-pointer">
                     <div class="flex items-start justify-between gap-2 mb-1">
                         <span class="font-black text-xs text-slate-800 truncate selectable">${escapeHtml(d.ownerName || 'بدون اسم')}</span>
-                        <span class="status-pill pill-suspended shrink-0">⏸ معلق</span>
+                        ${stChip}
                     </div>
                     <div class="text-[11px] font-bold text-slate-700 truncate mb-0.5">📱 ${escapeHtml(d.deviceModel || '')}</div>
                     <div class="text-[10px] font-bold text-slate-500 font-mono mb-1.5" dir="ltr">${escapeHtml(d.ownerPhone || '')}</div>
-                    <div class="text-[10px] font-bold text-violet-900 bg-violet-50 border border-violet-200 rounded-lg px-2 py-1 mb-1.5 selectable leading-relaxed">📌 ${escapeHtml(d.suspendReason || 'بدون سبب')}</div>
+                    <div class="text-[10px] font-bold text-violet-900 bg-violet-50 border border-violet-200 rounded-lg px-2 py-1 mb-1.5 selectable leading-relaxed">⏸ ${escapeHtml(d.suspendReason || 'بدون سبب')}</div>
                     <div class="flex justify-between items-center text-[10px] font-mono font-bold bg-white/80 px-2 py-1 rounded-lg border border-slate-100 mb-1.5">
                         <span class="text-slate-500">${t.netRepair.toLocaleString()} ج</span>
-                        <span class="text-violet-700 font-black">غير محتسب</span>
+                        <span class="text-violet-700 font-black">${acct}</span>
                     </div>
                     <div class="text-[9px] text-slate-400 font-mono mb-2" dir="ltr">${at ? escapeHtml(fmtShort(at)) : ''}</div>
                     <div class="grid grid-cols-2 gap-1.5" onclick="event.stopPropagation()">
-                        <button type="button" onclick="restoreSuspendedDevice('${key}','fixed')" class="col-span-2 bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">✔️ تم الإصلاح</button>
-                        <button type="button" onclick="rejectRepairedDevice('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>
-                        <button type="button" onclick="restoreSuspendedDevice('${key}')" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2 py-1.5 rounded-xl text-[11px] font-black transition" title="يرجع الجهاز لحالته قبل التعليق">${backLabel}</button>
+                        ${mainBtns}
+                        <button type="button" onclick="releaseHold('${key}')" class="${releaseSpan} bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2 py-1.5 rounded-xl text-[11px] font-black transition" title="يشيل التعليق والجهاز يفضل في حالته">↩️ إلغاء التعليق</button>
                     </div>
                 </div>`;
             }).join('');
@@ -3404,16 +3504,20 @@ function createSyncEngine(cfg) {
                 : '';
 
             /* v16: سبب التعليق يظهر على الجهاز المعلق */
-            const suspendReasonTag = (state === 'suspended' && dev.suspendReason)
+            const suspendReasonTag = (isHeld(dev) && dev.suspendReason)
                 ? `<div class="mt-1.5 text-[11px] font-bold text-violet-900 bg-violet-50 border border-violet-200 px-2.5 py-1 rounded-lg selectable">⏸ سبب التعليق: ${escapeHtml(dev.suspendReason)}</div>`
                 : '';
 
+            const __heldBtn = isHeld(dev)
+                ? `<button type="button" onclick="releaseHold('${safeKey}')" class="bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ إلغاء التعليق</button>`
+                : `<button type="button" onclick="suspendDevice('${safeKey}')" class="bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏸ تعليق</button>`;
+            const __heldChip = isHeld(dev) ? ` <span class="status-pill pill-suspended">⏸ معلق</span>` : '';
             let rowStyleCls = 'row-pending';
             let statusChip = `<span class="status-pill pill-pending">⏳ جاري العمل</span>`;
             let actionButtons = `
                 <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
                 <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ تم الرفض</button>
-                <button type="button" onclick="suspendDevice('${safeKey}')" class="bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏸ تعليق</button>
+                ${__heldBtn}
             `;
 
             if (state === 'settled') {
@@ -3423,13 +3527,14 @@ function createSyncEngine(cfg) {
                 } else {
                     statusChip = `<span class="status-pill pill-settled">📦 مُصفّى</span>`;
                 }
-                actionButtons = '';
+                actionButtons = __heldBtn;
             } else if (state === 'rejected') {
                 rowStyleCls = 'row-rejected';
                 statusChip = `<span class="status-pill pill-rejected">❌ تم الرفض</span>`;
                 actionButtons = `
                     <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
                     <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 px-2.5 py-1.5 rounded-xl text-xs font-black transition">✏️ سبب الرفض</button>
+                    ${__heldBtn}
                 `;
             } else if (state === 'fixed') {
                 rowStyleCls = 'row-fixed';
@@ -3437,15 +3542,7 @@ function createSyncEngine(cfg) {
                 actionButtons = `
                     <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏳ جاري العمل</button>
                     <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ تم الرفض</button>
-                    <button type="button" onclick="suspendDevice('${safeKey}')" class="bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏸ تعليق</button>
-                `;
-            } else if (state === 'suspended') {
-                rowStyleCls = 'row-suspended';
-                statusChip = `<span class="status-pill pill-suspended">⏸ معلق (مش محتسب)</span>`;
-                actionButtons = `
-                    <button type="button" onclick="restoreSuspendedDevice('${safeKey}','fixed')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
-                    <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ تم الرفض</button>
-                    <button type="button" onclick="restoreSuspendedDevice('${safeKey}')" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ رجوع</button>
+                ${__heldBtn}
                 `;
             }
 
@@ -3454,7 +3551,7 @@ function createSyncEngine(cfg) {
                     <td class="p-4 text-right">
                         <div class="flex flex-wrap items-center gap-1.5 mb-1">
                             <span class="font-black text-slate-800 text-sm selectable underline decoration-slate-300">${escapeHtml(dev.ownerName)}</span>
-                            ${statusChip}
+                            ${statusChip}${__heldChip}
                         </div>
                         <div class="text-xs text-slate-500 font-mono selectable" dir="ltr">${escapeHtml(dev.ownerPhone || 'بدون رقم')}</div>
                     </td>
@@ -3664,7 +3761,7 @@ function createSyncEngine(cfg) {
                 const st = getDeviceState(d);
                 const { totalAmount, partsTotal, netRepair } = calcDeviceTotals(d);
                 const settledWord = d.settled ? 'مُصفّى مصفى تصفية' : '';
-                const statusWord = `${st === 'suspended' ? 'معلق تعليق موقوف' : (st === 'rejected' ? 'مرفوض مرفوضة لم يتم' : (st === 'fixed' ? 'تم الإصلاح تم الاستلام' : 'جاري العمل'))} ${settledWord}`;
+                const statusWord = `${isHeld(d) ? 'معلق تعليق موقوف ' : ''}${(st === 'rejected' ? 'مرفوض مرفوضة لم يتم' : (st === 'fixed' ? 'تم الإصلاح تم الاستلام' : 'جاري العمل'))} ${settledWord}`;
                 const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.suspendReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${totalAmount} ${partsTotal} ${netRepair} ${d.date || ''} ${d.settledDate || ''} ${d.settledBatch || ''} ${partsText} ${statusWord}`.toLowerCase();
                 return hay.includes(query);
             };
@@ -3688,7 +3785,7 @@ function createSyncEngine(cfg) {
             const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed').sort(sortByNewest);
             const allRejected = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'rejected').sort(sortByNewest);
             const allSettled = repairedDevices.filter(d => d && !d.deleted && !!d.settled).sort(sortByNewest);
-            const allSuspended = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'suspended').sort(sortByNewest);   /* v16 */
+            const allSuspended = [];   /* v17: المعلق بيفضل في قسمه، فمفيش قايمة منفصلة في البحث */
 
             const globalPanel = document.getElementById('sectionGlobalSearchPanel');
             const globalTbody = document.getElementById('globalSearchTableBody');
@@ -3713,7 +3810,7 @@ function createSyncEngine(cfg) {
                 const gSettled = allSettled.filter(globalMatcher);
                 const gSuspended = allSuspended.filter(globalMatcher);
                 const globalResults = [...gPending, ...gFixed, ...gRejected, ...gSettled, ...gSuspended].sort(sortByNewest);
-                if (globalBadge) globalBadge.innerText = `${globalResults.length} نتيجة (جاري العمل: ${gPending.length} / تم الإصلاح: ${gFixed.length} / المرفوضة: ${gRejected.length} / التصفيات: ${gSettled.length} / معلقة: ${gSuspended.length})`;
+                if (globalBadge) globalBadge.innerText = `${globalResults.length} نتيجة (جاري العمل: ${gPending.length} / تم الإصلاح: ${gFixed.length} / المرفوضة: ${gRejected.length} / التصفيات: ${gSettled.length} / معلقة: ${globalResults.filter(isHeld).length})`;
                 if (globalTbody) {
                     globalTbody.innerHTML = globalResults.length
                         ? globalResults.map(d => buildDeviceRowHTML(d)).join('')
@@ -4053,7 +4150,7 @@ function createSyncEngine(cfg) {
                     ? d.parts.map(p => `${p.name} (${p.price})`).join(' | ')
                     : '';
                 const st = getDeviceState(d);
-                const stateLabel = st === 'settled' ? "مُصفّى" : (st === 'suspended' ? "معلق (غير محتسب)" : (st === 'rejected' ? "تم الرفض" : (st === 'fixed' ? "تم الإصلاح" : "جاري العمل")));
+                const stateLabel = (isHeld(d) ? "⏸ معلق | " : "") + (st === 'settled' ? "مُصفّى" : (st === 'suspended' ? "" : (st === 'rejected' ? "تم الرفض" : (st === 'fixed' ? "تم الإصلاح" : "جاري العمل"))));
                 const line = [
                     stateLabel,
                     d.settledBatch || "",
