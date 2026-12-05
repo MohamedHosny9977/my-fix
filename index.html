@@ -54,6 +54,24 @@
         .pill-fixed { background-color: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
         .pill-rejected { background-color: #fef08a; color: #854d0e; border: 1px solid #fde047; }
         .pill-settled { background-color: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
+        /* v16: حالة التعليق */
+        .pill-suspended { background-color: #ede9fe; color: #5b21b6; border: 1px solid #ddd6fe; }
+        .row-suspended { background-color: #f5f3ff; border-right: 6px solid #8b5cf6; }
+        .row-suspended:hover { background-color: #ede9fe; }
+        /* v16: قائمة المعلقة تتفتح وتتقفل (الافتراضي مفتوحة لو فيه أجهزة معلقة) */
+        #suspendedColumn { width: 100%; }
+        @media (min-width: 1024px) {
+            #suspendedColumn.is-open { width: 20rem; }
+            #suspendedColumn.is-closed { width: 3.5rem; }
+        }
+        #suspendedPanelCard.is-closed { height: auto; }
+        #suspendedPanelCard.is-closed #suspendedBody { display: none; }
+        #suspendedPanelCard.is-closed #suspendedHeaderBtn { flex-direction: column; gap: 8px; padding: 14px 6px; border-bottom: none; border-radius: 30px; }
+        #suspendedPanelCard.is-closed #suspendedHeaderText { writing-mode: vertical-rl; letter-spacing: 0.06em; }
+        @media (max-width: 1023px) {
+            #suspendedPanelCard.is-closed #suspendedHeaderText { writing-mode: horizontal-tb; letter-spacing: 0; }
+            #suspendedPanelCard.is-closed #suspendedHeaderBtn { flex-direction: row; padding: 14px 16px; }
+        }
     </style>
 </head>
 <body class="text-slate-800 relative bg-slate-50">
@@ -210,6 +228,12 @@
             <button type="button" id="viewTabTrash" onclick="setActiveSectionTab('trash')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-slate-200">
                 <span>🗑️ سلة المحذوفات</span>
                 <span id="tabCountTrash" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
+            <!-- v16: زر ينقلك لقائمة المعلقة -->
+            <button type="button" onclick="scrollToSuspendedPanel()" class="px-4 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100">
+                <span>⏸ معلق</span>
+                <span id="suspendedJumpCount" class="bg-white text-violet-700 px-2.5 py-0.5 rounded-full font-mono border border-violet-200">0</span>
             </button>
             </div>
             <div class="relative w-full xl:w-[28rem] flex items-center">
@@ -517,6 +541,22 @@
                     </div>
                 </div>
 
+            </div>
+
+            <!-- v16: قائمة المعلقة — الجنب الشمال قصاد آخر 100 حركة -->
+            <div id="suspendedColumn" class="shrink-0 is-closed">
+                <div id="suspendedPanelCard" class="bg-white rounded-[30px] shadow-sm border border-slate-200 overflow-hidden sticky top-4 flex flex-col h-[78vh] transition-all duration-300 is-closed">
+                    <button type="button" id="suspendedHeaderBtn" onclick="toggleSuspendedPanel()" title="إظهار / إخفاء قائمة المعلقة" class="w-full p-4 bg-slate-800 text-white border-b border-slate-700 shrink-0 font-bold flex items-center justify-center gap-2 hover:bg-slate-700 transition">
+                        <span class="text-base leading-none">⏸</span>
+                        <span id="suspendedHeaderText" class="text-sm italic">المعلقة</span>
+                        <span id="suspendedCountBadge" class="bg-violet-500 text-white px-2.5 py-0.5 rounded-full font-mono text-xs not-italic">0</span>
+                        <span id="suspendedChevron" class="text-[10px] text-slate-400 font-black">«</span>
+                    </button>
+                    <div id="suspendedBody" class="flex-1 flex flex-col min-h-0">
+                        <div class="px-3 py-2 bg-violet-50 border-b border-violet-100 text-[10px] font-black text-violet-800 text-center shrink-0 leading-relaxed">مش محتسبة في الإجماليات لحد ما ترجعها «تم الإصلاح»</div>
+                        <div id="suspendedList" class="custom-scrollbar overflow-y-auto p-3 bg-slate-50/50 flex-1 space-y-2"></div>
+                    </div>
+                </div>
             </div>
 
         </div>
@@ -965,6 +1005,7 @@
 
         function getDeviceState(dev) {
             if (dev?.settled) return 'settled';
+            if (dev?.status === 'suspended') return 'suspended';   /* v16: معلق */
             if (dev?.status === 'rejected' || !!dev?.rejectReason) return 'rejected';
             if (dev?.isFixed || dev?.status === 'fixed') return 'fixed';
             return 'pending';
@@ -2443,6 +2484,7 @@ function createSyncEngine(cfg) {
             renderRepairedTable();
             renderExpenses();
             renderTrashTable();
+            renderSuspendedPanel();   /* v16 */
             renderActivityFeed();
             refreshOpenViews();
             if (__loadState !== 'ok') { try { __paintState(); } catch (e) {} }   /* v7: الأرقام تفضل "—" طول ما الحالة مش ok */
@@ -2640,6 +2682,7 @@ function createSyncEngine(cfg) {
                     status: nextFixedState ? 'fixed' : 'pending',
                     rejectReason: nextFixedState ? '' : (dev.rejectReason || ''),
                     fixedTimestamp: nextFixedState ? nowTs : null,
+                    suspendReason: '', suspendedAt: null, suspendPrevStatus: null,   /* v16 */
                     updatedAt: nowTs
                 };
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
@@ -2675,6 +2718,7 @@ function createSyncEngine(cfg) {
                     isFixed: false,
                     rejectReason: cleanReason,
                     rejectedTimestamp: nowTs,
+                    suspendReason: '', suspendedAt: null, suspendPrevStatus: null,   /* v16 */
                     updatedAt: nowTs
                 };
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
@@ -2770,11 +2814,13 @@ function createSyncEngine(cfg) {
 
             const statusBadge = state === 'settled'
                 ? `<span class="status-pill pill-settled">📦 مُصفّى</span>`
-                : (state === 'rejected'
+                : (state === 'suspended'
+                    ? `<span class="status-pill pill-suspended">⏸ معلق (مش محتسب)</span>`
+                    : (state === 'rejected'
                     ? `<span class="status-pill pill-rejected">❌ تم الرفض</span>`
                     : (state === 'fixed'
                         ? `<span class="status-pill pill-fixed">✔️ تم الإصلاح</span>`
-                        : `<span class="status-pill pill-pending">⏳ جاري العمل</span>`));
+                        : `<span class="status-pill pill-pending">⏳ جاري العمل</span>`)));
 
             const partsRowsHtml = partsList.length > 0
                 ? partsList.map((p, idx) => `
@@ -2796,6 +2842,13 @@ function createSyncEngine(cfg) {
                 ? `<div class="bg-red-50 p-3.5 rounded-2xl border border-red-200">
                     <div class="text-[11px] text-red-700 font-black mb-1">❌ سبب الرفض</div>
                     <div class="font-bold text-sm text-red-900 selectable">${escapeHtml(dev.rejectReason)}</div>
+                   </div>`
+                : '';
+
+            const suspendReasonBlock = (state === 'suspended' && dev.suspendReason)
+                ? `<div class="bg-violet-50 p-3.5 rounded-2xl border border-violet-200">
+                    <div class="text-[11px] text-violet-800 font-black mb-1">⏸ سبب التعليق</div>
+                    <div class="font-bold text-sm text-violet-950 selectable">${escapeHtml(dev.suspendReason)}</div>
                    </div>`
                 : '';
 
@@ -2834,6 +2887,7 @@ function createSyncEngine(cfg) {
 
                 ${receiveNoteBlock}
                 ${rejectReasonBlock}
+                ${suspendReasonBlock}
 
                 <div class="space-y-3 pt-1">
                     <div class="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 flex justify-between items-center">
@@ -3107,8 +3161,8 @@ function createSyncEngine(cfg) {
             tbody.innerHTML = shown.map(d => {
                 const key = escapeJsStr(d._key);
                 const st = getDeviceState(d);
-                const stLabel = st === 'settled' ? 'مُصفّى' : (st === 'rejected' ? 'تم الرفض' : (st === 'fixed' ? 'تم الإصلاح' : 'جاري العمل'));
-                const pillCls = st === 'settled' ? 'pill-settled' : (st === 'rejected' ? 'pill-rejected' : (st === 'fixed' ? 'pill-fixed' : 'pill-pending'));
+                const stLabel = st === 'settled' ? 'مُصفّى' : (st === 'suspended' ? 'معلق' : (st === 'rejected' ? 'تم الرفض' : (st === 'fixed' ? 'تم الإصلاح' : 'جاري العمل')));
+                const pillCls = st === 'settled' ? 'pill-settled' : (st === 'suspended' ? 'pill-suspended' : (st === 'rejected' ? 'pill-rejected' : (st === 'fixed' ? 'pill-fixed' : 'pill-pending')));
                 const delTs = __tsNum(d.deletedAt) || __tsNum(d.updatedAt);
                 const t = calcDeviceTotals(d);
                 return `
@@ -3178,6 +3232,146 @@ function createSyncEngine(cfg) {
             if (done < list.length) alert(`اتحذف ${done} من ${list.length}. الباقي حصلت مشكلة في حذفه.`);
         }
 
+        /* ================= v16: تعليق الجهاز (مسودة جانبية) ================= */
+        function suspendedListSorted() {
+            return repairedDevices
+                .filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'suspended')
+                .slice()
+                .sort((a, b) => (__tsNum(b.suspendedAt) || __tsNum(b.updatedAt) || __tsNum(b.timestamp)) -
+                                (__tsNum(a.suspendedAt) || __tsNum(a.updatedAt) || __tsNum(a.timestamp)));
+        }
+
+        let suspendedPanelPref = null;   /* null = تلقائي: مفتوحة لو فيه أجهزة معلقة */
+
+        function applySuspendedPanelState(open) {
+            const col = document.getElementById('suspendedColumn');
+            const card = document.getElementById('suspendedPanelCard');
+            const chev = document.getElementById('suspendedChevron');
+            if (!col || !card) return;
+            col.classList.toggle('is-open', !!open);
+            col.classList.toggle('is-closed', !open);
+            card.classList.toggle('is-open', !!open);
+            card.classList.toggle('is-closed', !open);
+            if (chev) chev.innerText = open ? '»' : '«';
+        }
+
+        function toggleSuspendedPanel() {
+            const col = document.getElementById('suspendedColumn');
+            const isOpen = !!(col && col.classList.contains('is-open'));
+            suspendedPanelPref = !isOpen;
+            applySuspendedPanelState(suspendedPanelPref);
+        }
+
+        function scrollToSuspendedPanel() {
+            suspendedPanelPref = true;
+            applySuspendedPanelState(true);
+            const el = document.getElementById('suspendedPanelCard');
+            if (!el) return;
+            try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { el.scrollIntoView(); }
+            el.classList.add('ring-4', 'ring-violet-300');
+            setTimeout(() => { try { el.classList.remove('ring-4', 'ring-violet-300'); } catch (e) {} }, 1800);
+        }
+
+        async function suspendDevice(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev) return;
+            const st = getDeviceState(dev);
+            if (st === 'settled') { alert('الجهاز ده متصفّى، مش بينفع يتعلق.'); return; }
+            if (st === 'suspended') { scrollToSuspendedPanel(); return; }
+
+            const reason = prompt("اكتب سبب تعليق الجهاز (هيظهر في قائمة المعلقة):", dev.suspendReason || "");
+            if (reason === null) return;
+            const cleanReason = reason.trim();
+            if (!cleanReason) { alert("⚠️ يرجى كتابة سبب التعليق!"); return; }
+
+            const nowTs = Date.now();
+            try {
+                const upd = {
+                    status: 'suspended',
+                    isFixed: false,
+                    suspendPrevStatus: (st === 'fixed' ? 'fixed' : (st === 'rejected' ? 'rejected' : 'pending')),
+                    suspendReason: cleanReason,
+                    suspendedAt: nowTs,
+                    updatedAt: nowTs
+                };
+                suspendedPanelPref = true;   /* v16: افتح قائمة المعلقة عشان تشوف الجهاز */
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog('تعليق الجهاز ⏸', dev, key, `سبب التعليق: ${cleanReason}`);
+            } catch (err) {
+                alert("❌ تعذر تعليق الجهاز: " + err.message);
+            }
+        }
+
+        async function restoreSuspendedDevice(key, target) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev) return;
+            const dest = target || (dev.suspendPrevStatus || 'pending');
+            const nowTs = Date.now();
+            const clear = { suspendReason: '', suspendedAt: null, suspendPrevStatus: null, updatedAt: nowTs };
+            try {
+                let upd;
+                if (dest === 'fixed') {
+                    const prevFixedTs = __tsNum(dev.fixedTimestamp);   /* نحافظ على وقت الإصلاح الأصلي لو موجود */
+                    upd = Object.assign({}, clear, { status: 'fixed', isFixed: true, fixedTimestamp: prevFixedTs || nowTs, rejectReason: '' });
+                } else if (dest === 'rejected') {
+                    const prevRejTs = __tsNum(dev.rejectedTimestamp);
+                    upd = Object.assign({}, clear, { status: 'rejected', isFixed: false, rejectedTimestamp: prevRejTs || nowTs });
+                } else {
+                    upd = Object.assign({}, clear, { status: 'pending', isFixed: false, fixedTimestamp: null });
+                }
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog(dest === 'fixed' ? 'تم الإصلاح ✔️' : (dest === 'rejected' ? 'تم الرفض ❌' : 'رجوع لجاري العمل ⏳'), dev, key, 'خروج من التعليق');
+            } catch (err) {
+                alert("❌ تعذر استرجاع الجهاز: " + err.message);
+            }
+        }
+
+        function renderSuspendedPanel() {
+            const listEl = document.getElementById('suspendedList');
+            const badge = document.getElementById('suspendedCountBadge');
+            const jump = document.getElementById('suspendedJumpCount');
+            const list = suspendedListSorted();
+            if (badge) badge.innerText = list.length;
+            if (jump) jump.innerText = list.length;
+            const __open = (list.length === 0) ? false : ((suspendedPanelPref === null) ? true : suspendedPanelPref);
+            applySuspendedPanelState(__open);
+            if (!listEl) return;
+
+            if (!list.length) {
+                listEl.innerHTML = `<div class="text-center text-[11px] text-slate-400 font-bold px-3 py-10 leading-relaxed">مفيش أجهزة معلقة<br><span class="text-[10px] font-bold text-slate-300">أي جهاز تعلقه هيظهر هنا، ومش هيتحسب في الإجماليات.</span></div>`;
+                return;
+            }
+
+            listEl.innerHTML = list.map(d => {
+                const key = escapeJsStr(d._key);
+                const t = calcDeviceTotals(d);
+                const at = __tsNum(d.suspendedAt) || __tsNum(d.updatedAt);
+                const backLabel = (d.suspendPrevStatus === 'fixed') ? '↩️ رجوع للإصلاح' : (d.suspendPrevStatus === 'rejected' ? '↩️ رجوع للمرفوض' : '↩️ رجوع للعمل');
+                return `
+                <div onclick="openRepairedDetailsModal('${key}')" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 border-r-4 border-r-violet-500 hover:border-violet-300 transition cursor-pointer">
+                    <div class="flex items-start justify-between gap-2 mb-1">
+                        <span class="font-black text-xs text-slate-800 truncate selectable">${escapeHtml(d.ownerName || 'بدون اسم')}</span>
+                        <span class="status-pill pill-suspended shrink-0">⏸ معلق</span>
+                    </div>
+                    <div class="text-[11px] font-bold text-slate-700 truncate mb-0.5">📱 ${escapeHtml(d.deviceModel || '')}</div>
+                    <div class="text-[10px] font-bold text-slate-500 font-mono mb-1.5" dir="ltr">${escapeHtml(d.ownerPhone || '')}</div>
+                    <div class="text-[10px] font-bold text-violet-900 bg-violet-50 border border-violet-200 rounded-lg px-2 py-1 mb-1.5 selectable leading-relaxed">📌 ${escapeHtml(d.suspendReason || 'بدون سبب')}</div>
+                    <div class="flex justify-between items-center text-[10px] font-mono font-bold bg-white/80 px-2 py-1 rounded-lg border border-slate-100 mb-1.5">
+                        <span class="text-slate-500">${t.netRepair.toLocaleString()} ج</span>
+                        <span class="text-violet-700 font-black">غير محتسب</span>
+                    </div>
+                    <div class="text-[9px] text-slate-400 font-mono mb-2" dir="ltr">${at ? escapeHtml(fmtShort(at)) : ''}</div>
+                    <div class="grid grid-cols-2 gap-1.5" onclick="event.stopPropagation()">
+                        <button type="button" onclick="restoreSuspendedDevice('${key}','fixed')" class="col-span-2 bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">✔️ تم الإصلاح</button>
+                        <button type="button" onclick="rejectRepairedDevice('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>
+                        <button type="button" onclick="restoreSuspendedDevice('${key}')" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2 py-1.5 rounded-xl text-[11px] font-black transition" title="يرجع الجهاز لحالته قبل التعليق">${backLabel}</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
         function buildDeviceRowHTML(dev, forceState = null) {
             const { partsTotal, netRepair, totalAmount } = calcDeviceTotals(dev);
             const partsHtml = (Array.isArray(dev.parts) && dev.parts.length > 0)
@@ -3209,11 +3403,17 @@ function createSyncEngine(cfg) {
                 ? `<div class="mt-1.5 text-[11px] font-bold text-red-800 bg-red-100/90 border border-red-200 px-2.5 py-1 rounded-lg selectable">❌ سبب الرفض: ${escapeHtml(dev.rejectReason)}</div>`
                 : '';
 
+            /* v16: سبب التعليق يظهر على الجهاز المعلق */
+            const suspendReasonTag = (state === 'suspended' && dev.suspendReason)
+                ? `<div class="mt-1.5 text-[11px] font-bold text-violet-900 bg-violet-50 border border-violet-200 px-2.5 py-1 rounded-lg selectable">⏸ سبب التعليق: ${escapeHtml(dev.suspendReason)}</div>`
+                : '';
+
             let rowStyleCls = 'row-pending';
             let statusChip = `<span class="status-pill pill-pending">⏳ جاري العمل</span>`;
             let actionButtons = `
                 <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
                 <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ تم الرفض</button>
+                <button type="button" onclick="suspendDevice('${safeKey}')" class="bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏸ تعليق</button>
             `;
 
             if (state === 'settled') {
@@ -3237,6 +3437,15 @@ function createSyncEngine(cfg) {
                 actionButtons = `
                     <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏳ جاري العمل</button>
                     <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ تم الرفض</button>
+                    <button type="button" onclick="suspendDevice('${safeKey}')" class="bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏸ تعليق</button>
+                `;
+            } else if (state === 'suspended') {
+                rowStyleCls = 'row-suspended';
+                statusChip = `<span class="status-pill pill-suspended">⏸ معلق (مش محتسب)</span>`;
+                actionButtons = `
+                    <button type="button" onclick="restoreSuspendedDevice('${safeKey}','fixed')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
+                    <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ تم الرفض</button>
+                    <button type="button" onclick="restoreSuspendedDevice('${safeKey}')" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ رجوع</button>
                 `;
             }
 
@@ -3254,6 +3463,7 @@ function createSyncEngine(cfg) {
                         <div class="text-xs text-slate-600 mt-1 selectable">${escapeHtml(dev.issueDesc || 'بدون وصف عطل')}</div>
                         ${receiveNoteTag}
                         ${rejectReasonTag}
+                        ${suspendReasonTag}
                     </td>
                     <td class="p-4 text-center font-mono font-black text-emerald-700 text-base">
                         ${totalAmount.toLocaleString()} ج.م
@@ -3454,8 +3664,8 @@ function createSyncEngine(cfg) {
                 const st = getDeviceState(d);
                 const { totalAmount, partsTotal, netRepair } = calcDeviceTotals(d);
                 const settledWord = d.settled ? 'مُصفّى مصفى تصفية' : '';
-                const statusWord = `${st === 'rejected' ? 'مرفوض مرفوضة لم يتم' : (st === 'fixed' ? 'تم الإصلاح تم الاستلام' : 'جاري العمل')} ${settledWord}`;
-                const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${totalAmount} ${partsTotal} ${netRepair} ${d.date || ''} ${d.settledDate || ''} ${d.settledBatch || ''} ${partsText} ${statusWord}`.toLowerCase();
+                const statusWord = `${st === 'suspended' ? 'معلق تعليق موقوف' : (st === 'rejected' ? 'مرفوض مرفوضة لم يتم' : (st === 'fixed' ? 'تم الإصلاح تم الاستلام' : 'جاري العمل'))} ${settledWord}`;
+                const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.suspendReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${totalAmount} ${partsTotal} ${netRepair} ${d.date || ''} ${d.settledDate || ''} ${d.settledBatch || ''} ${partsText} ${statusWord}`.toLowerCase();
                 return hay.includes(query);
             };
 
@@ -3465,6 +3675,7 @@ function createSyncEngine(cfg) {
                 __tsNum(d && d.fixedTimestamp),
                 __tsNum(d && d.rejectedTimestamp),
                 __tsNum(d && d.settledTimestamp),
+                __tsNum(d && d.suspendedAt),   /* v16 */
                 __tsNum(d && d.timestamp)
             );
             const sortByNewest = (a, b) => {
@@ -3477,6 +3688,7 @@ function createSyncEngine(cfg) {
             const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed').sort(sortByNewest);
             const allRejected = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'rejected').sort(sortByNewest);
             const allSettled = repairedDevices.filter(d => d && !d.deleted && !!d.settled).sort(sortByNewest);
+            const allSuspended = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'suspended').sort(sortByNewest);   /* v16 */
 
             const globalPanel = document.getElementById('sectionGlobalSearchPanel');
             const globalTbody = document.getElementById('globalSearchTableBody');
@@ -3499,8 +3711,9 @@ function createSyncEngine(cfg) {
                 const gFixed = allFixed.filter(globalMatcher);
                 const gRejected = allRejected.filter(globalMatcher);
                 const gSettled = allSettled.filter(globalMatcher);
-                const globalResults = [...gPending, ...gFixed, ...gRejected, ...gSettled].sort(sortByNewest);
-                if (globalBadge) globalBadge.innerText = `${globalResults.length} نتيجة (جاري العمل: ${gPending.length} / تم الإصلاح: ${gFixed.length} / المرفوضة: ${gRejected.length} / التصفيات: ${gSettled.length})`;
+                const gSuspended = allSuspended.filter(globalMatcher);
+                const globalResults = [...gPending, ...gFixed, ...gRejected, ...gSettled, ...gSuspended].sort(sortByNewest);
+                if (globalBadge) globalBadge.innerText = `${globalResults.length} نتيجة (جاري العمل: ${gPending.length} / تم الإصلاح: ${gFixed.length} / المرفوضة: ${gRejected.length} / التصفيات: ${gSettled.length} / معلقة: ${gSuspended.length})`;
                 if (globalTbody) {
                     globalTbody.innerHTML = globalResults.length
                         ? globalResults.map(d => buildDeviceRowHTML(d)).join('')
@@ -3780,6 +3993,9 @@ function createSyncEngine(cfg) {
                 } else if (String(log.action).includes('تصفية')) {
                     borderCls = 'border-r-4 border-sky-500 bg-sky-50/40';
                     badgeCls = 'text-sky-700 bg-sky-100';
+                } else if (String(log.action).includes('تعليق')) {
+                    borderCls = 'border-r-4 border-violet-500 bg-violet-50/40';
+                    badgeCls = 'text-violet-700 bg-violet-100';
                 }
 
                 const linkedDev = log.deviceKey ? repairedDevices.find(d => d && d._key === log.deviceKey && !d.deleted) : null;
@@ -3828,7 +4044,7 @@ function createSyncEngine(cfg) {
                 return;
             }
 
-            const headers = ["الحالة", "رقم التصفية", "اسم صاحب الجهاز", "رقم التليفون", "نوع الجهاز", "العطل/الإصلاح", "ملاحظات الاستلام", "سبب الرفض", "الإجمالي", "القطع وأسعارها", "قطع الغيار", "صافي الإجمالي بعد الخصم", "التاريخ والوقت"];
+            const headers = ["الحالة", "رقم التصفية", "اسم صاحب الجهاز", "رقم التليفون", "نوع الجهاز", "العطل/الإصلاح", "ملاحظات الاستلام", "سبب الرفض", "سبب التعليق", "الإجمالي", "القطع وأسعارها", "قطع الغيار", "صافي الإجمالي بعد الخصم", "التاريخ والوقت"];
             const csvLines = [headers.join(',')];
 
             rows.forEach(d => {
@@ -3837,7 +4053,7 @@ function createSyncEngine(cfg) {
                     ? d.parts.map(p => `${p.name} (${p.price})`).join(' | ')
                     : '';
                 const st = getDeviceState(d);
-                const stateLabel = st === 'settled' ? "مُصفّى" : (st === 'rejected' ? "تم الرفض" : (st === 'fixed' ? "تم الإصلاح" : "جاري العمل"));
+                const stateLabel = st === 'settled' ? "مُصفّى" : (st === 'suspended' ? "معلق (غير محتسب)" : (st === 'rejected' ? "تم الرفض" : (st === 'fixed' ? "تم الإصلاح" : "جاري العمل")));
                 const line = [
                     stateLabel,
                     d.settledBatch || "",
@@ -3847,6 +4063,7 @@ function createSyncEngine(cfg) {
                     d.issueDesc || '',
                     d.receiveNotes || '',
                     d.rejectReason || '',
+                    d.suspendReason || '',
                     totalAmount,
                     partsStr,
                     partsTotal,
