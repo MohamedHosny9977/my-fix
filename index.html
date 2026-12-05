@@ -3285,13 +3285,14 @@ function createSyncEngine(cfg) {
             const __keptRec = dev.keptPartsExpenseKey ? expenseList().find(x => x._key === dev.keptPartsExpenseKey) : null;
             const __reclaim = !!(__keptRec && !__keptRec.settled);
             const __reclaimCost = __reclaim ? (parseFloat(__keptRec.cost) || 0) : 0;
+            const __reclaimPart = (__reclaim && expenseKindOf(__keptRec) === 'part') ? __reclaimCost : 0;
 
             const choice = await showImpactModal({
                 title: '♻️ استرجاع جهاز من سلة المحذوفات',
                 intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيرجع للسجل${__backInTotals ? ' ويتحسب تاني في إجمالي الشغل وقطع الغيار' : ' في مكانه زي ما كان'}.${__reclaim ? ` ومصروف القطع اللي اتسجل وقت الحذف (<span class="font-mono font-black">${__reclaimCost.toLocaleString()} ج</span>) هيتشال عشان ميتحسبش مرتين.` : ''} الأرقام تحت بتوريك اللي هيحصل قبل ما تأكد.`,
                 options: [{
                     id: 'ok', short: 'بعد الاسترجاع', label: '♻️ تأكيد الاسترجاع', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white',
-                    over: {}, add: [Object.assign({}, dev, { deleted: false })], extra: -__reclaimCost
+                    over: {}, add: [Object.assign({}, dev, { deleted: false })], extra: -__reclaimCost, extraPart: -__reclaimPart
                 }]
             });
             if (choice !== 'ok') return;
@@ -3436,7 +3437,7 @@ function createSyncEngine(cfg) {
 
         /* ===== v17: رفض/حذف جهاز معلق عليه قطع غيار: تسيب حسابها مخصوم ولا تلغيه ===== */
         /* ===== v18: لقطة الأرقام قبل/بعد (للشاشة المنبثقة) ===== */
-        function __snapTotals(overrides, extraExp, addDevs, dropExpKey) {
+        function __snapTotals(overrides, extraExp, addDevs, dropExpKey, extraPart) {
             const out = { total: 0, parts: 0, net: 0, exp: 0, netAfterExp: 0, batches: {} };
             const list = repairedDevices.slice();
             (addDevs || []).forEach(x => { if (x && !list.some(y => y && y._key === x._key)) list.push(x); });
@@ -3457,6 +3458,8 @@ function createSyncEngine(cfg) {
             /* v20: الهوالك المسجلة كقطع/تالف بقت جزء من إجمالي قطع الغيار */
             out.parts += activeExpenses().filter(l => expenseKindOf(l) === 'part' && (!dropExpKey || l._key !== dropExpKey))
                 .reduce((sum, l) => sum + (parseFloat(l.cost) || 0), 0);
+            /* v21: هوالك من نوع «قطعة/تالف» بتتحرك في إجمالي قطع الغيار بنفس قيمتها (زيادتها أو شيلها) */
+            out.parts += (parseFloat(extraPart) || 0);
             out.exp = activeExpensesTotal() + (extraExp || 0);
             out.netAfterExp = out.net - out.exp;
             return out;
@@ -3467,7 +3470,7 @@ function createSyncEngine(cfg) {
                 try {
                     const fmt = n => (Math.round(n * 100) / 100).toLocaleString() + ' ج';
                     const before = __snapTotals(null, 0);
-                    const cols = opts.options.filter(o => o.over !== undefined || o.add).map(o => ({ o, a: __snapTotals(o.over, o.extra || 0, o.add, o.dropExpKey) }));
+                    const cols = opts.options.filter(o => o.over !== undefined || o.add).map(o => ({ o, a: __snapTotals(o.over, o.extra || 0, o.add, o.dropExpKey, o.extraPart || 0) }));
                     const bId = opts.batchId || null;
                     const rows = [];
                     rows.push(['إجمالي الشغل الحالي', before.total, cols.map(c => c.a.total)]);
@@ -3586,7 +3589,7 @@ function createSyncEngine(cfg) {
                         title: '⏸ جهاز معلق عليه قطع غيار',
                         intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيتعمله ${escapeHtml(actionWord)}. قطع الغيار اللي عليه <span class="font-mono font-black text-violet-700">${pt.toLocaleString()} ج</span>. تسيب حسابها مخصوم ولا تلغيه؟ الأرقام تحت بتوريك اللي هيحصل في كل اختيار.`,
                         options: [
-                            { id: 'keep', short: 'سيب القطع مخصومة', label: 'سيب حساب القطع مخصوم (يتسجل في الهوالك والمصروفات)', cls: __BTN_VIOLET, over: { [dev._key]: gone }, extra: pt },
+                            { id: 'keep', short: 'سيب القطع مخصومة', label: 'سيب حساب القطع مخصوم (يتسجل في الهوالك والمصروفات)', cls: __BTN_VIOLET, over: { [dev._key]: gone }, extra: pt, extraPart: pt },
                             { id: 'remove', short: 'الغِ حساب القطع', label: 'الغِ حساب القطع من الحسابات', cls: __BTN_WHITE, over: { [dev._key]: gone }, extra: 0 }
                         ]
                     });
@@ -3610,7 +3613,7 @@ function createSyncEngine(cfg) {
             const over = { returnedRejected: true, onHold: false };
             const options = [];
             if (pt > 0) {
-                options.push({ id: 'keep', short: 'اخصم القطع', label: 'اخصم القطع (تتسجل في الهوالك والمصروفات وتتخصم من الصافي)', cls: __BTN_VIOLET, over: { [key]: over }, extra: pt });
+                options.push({ id: 'keep', short: 'اخصم القطع', label: 'اخصم القطع (تتسجل في الهوالك والمصروفات وتتخصم من الصافي)', cls: __BTN_VIOLET, over: { [key]: over }, extra: pt, extraPart: pt });
                 options.push({ id: 'nokeep', short: 'من غير خصم', label: 'رفض من غير ما تتخصم القطع', cls: __BTN_WHITE, over: { [key]: over }, extra: 0 });
             } else {
                 options.push({ id: 'ok', short: 'بعد الرفض', label: '❌ تأكيد الرفض', cls: 'bg-amber-600 hover:bg-amber-700 text-white', over: { [key]: over }, extra: 0 });
@@ -3651,11 +3654,14 @@ function createSyncEngine(cfg) {
             const t = calcDeviceTotals(dev);
             const over = { settled: false, settledBatch: null, settledDate: null, settledTimestamp: null, status: 'pending', isFixed: false, rejectReason: '', returnedRejected: false, onHold: false };
             const wasReturned = !!dev.returnedRejected;
+            const __keptRec = dev.keptPartsExpenseKey ? expenseList().find(x => x._key === dev.keptPartsExpenseKey) : null;
+            const __reclaimCost = (__keptRec && !__keptRec.settled) ? (parseFloat(__keptRec.cost) || 0) : 0;
+            const __reclaimPart = (__reclaimCost && expenseKindOf(__keptRec) === 'part') ? __reclaimCost : 0;
             const choice = await showImpactModal({
                 title: '🔧 رجوع الجهاز للعمل',
                 intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيطلع من التصفية ويرجع «جاري العمل». ${wasReturned ? '' : `حسابه <span class="font-mono font-black text-emerald-700">${t.totalAmount.toLocaleString()} ج</span> هينزل من إجمالي التصفية ويتحسب في الشغل الحالي. `}${dev.keptPartsExpenseKey ? 'خصم القطع اللي اتسجل قبل كده هيتشال عشان ميتحسبش مرتين. ' : ''}الأرقام تحت بتوريك اللي هيحصل.`,
                 batchId: dev.settledBatch || 'batch_default',
-                options: [{ id: 'ok', short: 'بعد الرجوع', label: '🔧 تأكيد الرجوع للعمل', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white', over: { [key]: over }, extra: -(dev.keptPartsExpenseKey ? (() => { const r = expenseList().find(x => x._key === dev.keptPartsExpenseKey); return (r && !r.settled && !r.deleted) ? (parseFloat(r.cost) || 0) : 0; })() : 0) }]
+                options: [{ id: 'ok', short: 'بعد الرجوع', label: '🔧 تأكيد الرجوع للعمل', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white', over: { [key]: over }, extra: -__reclaimCost, extraPart: -__reclaimPart }]
             });
             if (choice !== 'ok') return;
             const nowTs = Date.now();
@@ -3931,10 +3937,14 @@ function createSyncEngine(cfg) {
 
         function __ledgerEvents(metric) {
             const ev = [];
+            /* v21: أي حركة من غير تاريخ مش بنخترع لها تاريخ — بتتجمع في «رصيد بداية السجل» */
+            let opening = 0;
             const add = (ts, label, note, delta) => {
                 const v = Math.round((delta || 0) * 100) / 100;
                 if (!v) return;
-                ev.push({ ts: __tsNum(ts) || 0, label: String(label || ''), note: String(note || ''), delta: v });
+                const t = __tsNum(ts) || 0;
+                if (!t) { opening = Math.round((opening + v) * 100) / 100; return; }
+                ev.push({ ts: t, label: String(label || ''), note: String(note || ''), delta: v });
             };
             const devValue = (d) => {
                 const t = calcDeviceTotals(d);
@@ -3951,7 +3961,7 @@ function createSyncEngine(cfg) {
                 if (__tsNum(d.rejectedTimestamp)) steps.push({ ts: __tsNum(d.rejectedTimestamp), kind: 'out', label: 'اترفض ❌' });
                 (Array.isArray(d.devHistory) ? d.devHistory : []).forEach(h => {
                     const a = String((h && h.action) || '');
-                    if (/استرجاع|رجوع للعمل/.test(a)) steps.push({ ts: __tsNum(h.ts), kind: 'in', label: a.replace(/[\u2600-\u27BF\uFE0F]/g, '').trim() || 'رجع للحساب' });
+                    if (/استرجاع|رجوع للعمل|رجوع جاري العمل|تم الإصلاح/.test(a)) steps.push({ ts: __tsNum(h.ts), kind: 'in', label: a.replace(/[\u2600-\u27BF\uFE0F]/g, '').trim() || 'رجع للحساب' });
                 });
                 if (__tsNum(d.settledTimestamp)) steps.push({ ts: __tsNum(d.settledTimestamp), kind: 'out', label: 'اتصفّى 📦' });
                 if (__tsNum(d.deletedAt)) steps.push({ ts: __tsNum(d.deletedAt), kind: 'out', label: 'اتحذف 🗑️' });
@@ -3978,9 +3988,10 @@ function createSyncEngine(cfg) {
             });
             ev.sort((a, b) => (a.ts || 0) - (b.ts || 0));
             const cur = Math.round(__ledgerCurrent(metric) * 100) / 100;
-            const sum = Math.round(ev.reduce((x, y) => x + y.delta, 0) * 100) / 100;
+            const sum = Math.round((ev.reduce((x, y) => x + y.delta, 0) + opening) * 100) / 100;
             const diff = Math.round((cur - sum) * 100) / 100;
             if (Math.abs(diff) >= 0.01) ev.unshift({ ts: 0, label: 'رصيد سابق / تعديلات قديمة', note: 'مش مسجلة بالتفصيل', delta: diff });
+            if (Math.abs(opening) >= 0.01) ev.unshift({ ts: 0, opening: true, label: 'رصيد بداية السجل 📌', note: 'حركات قديمة اتسجلت قبل ما التواريخ تبدأ — من هنا يبدأ السجل', delta: opening });
             let run = 0;
             ev.forEach(x => { run = Math.round((run + x.delta) * 100) / 100; x.balance = run; });
             return ev;
@@ -3999,7 +4010,7 @@ function createSyncEngine(cfg) {
                 const body = rows.length ? rows.slice().reverse().map(r => {
                     const up = r.delta > 0;
                     return '<tr class="border-t border-slate-100">'
-                        + '<td class="p-2 text-[10px] font-bold text-slate-500 whitespace-nowrap">' + (r.ts ? escapeHtml(fmtShort(r.ts)) : '—') + '</td>'
+                        + '<td class="p-2 text-[10px] font-bold text-slate-500 whitespace-nowrap">' + (r.opening ? 'بداية السجل' : (r.ts ? escapeHtml(fmtShort(r.ts)) : '—')) + '</td>'
                         + '<td class="p-2 text-right"><div class="text-[11px] font-black text-slate-800">' + escapeHtml(r.label) + '</div>'
                         + (r.note ? '<div class="text-[10px] font-bold text-slate-500">' + escapeHtml(r.note) + '</div>' : '') + '</td>'
                         + '<td class="p-2 text-center font-mono text-[11px] font-black whitespace-nowrap ' + (up ? 'text-emerald-700' : 'text-rose-700') + '">' + (up ? '▲ +' : '▼ ') + money(r.delta) + '</td>'
@@ -4018,7 +4029,7 @@ function createSyncEngine(cfg) {
                     + '<table class="w-full border-collapse"><thead class="sticky top-0 bg-slate-100"><tr class="text-[10px] text-slate-500 font-black">'
                     + '<th class="p-2 text-right">الوقت</th><th class="p-2 text-right">الحركة</th><th class="p-2 text-center">التغيير</th><th class="p-2 text-center">الرصيد</th>'
                     + '</tr></thead><tbody>' + body + '</tbody></table></div></div>'
-                    + '<div class="text-[10px] font-bold text-slate-500 mb-3 leading-relaxed">الحركات محسوبة من سجل الأجهزة والهوالك. أي تعديل قديم مش مسجل بالتفصيل بيتجمّع في «رصيد سابق» فوق، عشان الرصيد يطابق الكارت.</div>'
+                    + '<div class="text-[10px] font-bold text-slate-500 mb-3 leading-relaxed">الحركات محسوبة من سجل الأجهزة والهوالك. اللي اتسجل قبل ما التواريخ تبدأ بيظهر في «رصيد بداية السجل» فوق، وأي تعديل قديم مش مسجل بالتفصيل بيتجمّع في «رصيد سابق»، عشان الرصيد يطابق الكارت.</div>'
                     + '<button type="button" data-c="close" class="w-full bg-slate-800 hover:bg-slate-900 text-white px-4 py-3 rounded-2xl text-sm font-black transition">إغلاق</button>'
                     + '</div>';
                 wrap.addEventListener('click', e => {
