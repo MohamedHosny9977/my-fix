@@ -221,6 +221,11 @@
                 <span id="tabCountSettled" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
                 </button>
 
+            <button type="button" id="viewTabReturned" onclick="setActiveSectionTab('returned')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-900">
+                <span>↩️ مرتجعات</span>
+                <span id="tabCountReturned" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
             <button type="button" id="viewTabExpenses" onclick="setActiveSectionTab('expenses')" class="px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-violet-50 hover:text-violet-900">
                 <span>🧾 الهوالك والمصروفات</span>
                 <span id="tabCountExpenses" class="bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">0</span>
@@ -386,6 +391,61 @@
                             </div>
                             <div class="text-xs font-black text-slate-500">
                                 عدد المُصلَّح: <span id="fixedFooterCount" class="font-mono text-slate-800 text-sm">0</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- v22: قسم المرتجعات -->
+                <div id="sectionReturnedPanel" class="hidden rejected-section-box rounded-[35px] overflow-hidden">
+                    <div class="p-5 bg-rose-600 text-white flex flex-wrap justify-between items-center gap-3">
+                        <div class="font-black text-base flex items-center gap-2">
+                            <span>↩️ المرتجعات</span>
+                            <span id="returnedCountBadge" class="bg-white/25 text-white text-xs px-3 py-0.5 rounded-full font-mono">0 جهاز</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <div class="relative flex items-center">
+                                <input type="text" id="returnedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في المرتجعات..." class="p-2.5 px-3.5 pl-9 rounded-xl text-slate-800 text-xs font-bold outline-none bg-white selectable">
+                                <button type="button" onclick="document.getElementById('returnedSearchInput').value=''; renderRepairedTable();" title="مسح البحث" class="absolute left-1.5 text-slate-400 hover:text-red-500 text-lg font-bold w-6 h-6 flex items-center justify-center rounded-full transition">&times;</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="px-5 py-2 bg-rose-50 text-[11px] font-black text-rose-800 border-b border-rose-100 leading-relaxed">
+                        المرتجع مش محتسب في أي إجمالي. اضغط «✔️ تم الإصلاح» على الجهاز عشان حسابه يرجع لإجمالي تم الإصلاح تاني.
+                    </div>
+
+                    <div class="overflow-x-auto bg-white">
+                        <table class="w-full text-right border-collapse">
+                            <thead>
+                                <tr class="bg-rose-50 text-rose-950 text-xs uppercase font-black border-b border-rose-200">
+                                    <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
+                                    <th class="p-4 text-right">الجهاز والعطل وملاحظة المرتجع</th>
+                                    <th class="p-4 text-center">تكلفة الصيانة</th>
+                                    <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
+                                    <th class="p-4 text-center">صافي التكلفة</th>
+                                    <th class="p-4 text-center">التاريخ والوقت</th>
+                                    <th class="p-4 text-center">إجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="returnedTableBody" class="divide-y divide-rose-100"></tbody>
+                        </table>
+                    </div>
+
+                    <div class="p-5 bg-white border-t-2 border-rose-100">
+                        <div class="ledger-style-summary p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+                            <div class="flex flex-wrap items-center gap-6 sm:gap-10">
+                                <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">إجمالي المرتجعات (خارج الحساب)</p>
+                                    <div id="returnedWorkSummary" class="text-2xl sm:text-3xl font-black font-mono text-rose-700 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-slate-500 font-black mb-1">قطع غيار المرتجعات</p>
+                                    <div id="returnedPartsSummary" class="text-2xl sm:text-3xl font-black font-mono text-indigo-600 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
+                                </div>
+                            </div>
+                            <div class="text-xs font-black text-slate-500">
+                                عدد المرتجعات: <span id="returnedDevicesCountLabel" class="font-mono text-slate-800 text-sm">0</span>
                             </div>
                         </div>
                     </div>
@@ -568,7 +628,7 @@
                         <span id="suspendedChevron" class="text-[10px] text-slate-400 font-black">«</span>
                     </button>
                     <div id="suspendedBody" class="flex-1 flex flex-col min-h-0">
-                        <div class="px-3 py-2 bg-violet-50 border-b border-violet-100 text-[10px] font-black text-violet-800 text-center shrink-0 leading-relaxed">ملاحظات للأجهزة المعلقة. الحسابات بتفضل زي ما هي</div>
+                        <div class="px-3 py-2 bg-violet-50 border-b border-violet-100 text-[10px] font-black text-violet-800 text-center shrink-0 leading-relaxed">ملاحظات للأجهزة المعلقة. حساب الجهاز وقطعه بيتشالوا من الإجمالي وهو معلق، ويرجعوا لما تلغي التعليق</div>
                         <div id="suspendedList" class="custom-scrollbar overflow-y-auto p-3 bg-slate-50/50 flex-1 space-y-2"></div>
                     </div>
                 </div>
@@ -933,7 +993,9 @@
             const settledPanel = document.getElementById('sectionSettledPanel');
             const expensesPanel = document.getElementById('sectionExpensesPanel');
             const trashPanel = document.getElementById('sectionTrashPanel');
+            const returnedPanel = document.getElementById('sectionReturnedPanel');
 
+            if (returnedPanel) returnedPanel.classList.toggle('hidden', tabName !== 'returned');
             if (pendingPanel) pendingPanel.classList.toggle('hidden', tabName !== 'pending');
             if (fixedPanel) fixedPanel.classList.toggle('hidden', tabName !== 'fixed');
             if (rejectedPanel) rejectedPanel.classList.toggle('hidden', tabName !== 'rejected');
@@ -947,6 +1009,7 @@
             const btnSettled = document.getElementById('viewTabSettled');
             const btnExpenses = document.getElementById('viewTabExpenses');
             const btnTrash = document.getElementById('viewTabTrash');
+            const btnReturned = document.getElementById('viewTabReturned');
 
             if (btnPending) {
                 btnPending.className = tabName === 'pending'
@@ -973,6 +1036,12 @@
                 btnExpenses.className = tabName === 'expenses'
                     ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-violet-600 text-white shadow-md"
                     : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-violet-50 hover:text-violet-900";
+            }
+
+            if (btnReturned) {
+                btnReturned.className = tabName === 'returned'
+                    ? "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-rose-600 text-white shadow-md"
+                    : "px-5 py-3 rounded-2xl text-xs font-black transition flex items-center gap-2 bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-900";
             }
 
             if (btnTrash) {
@@ -1024,6 +1093,7 @@
         }
 
         function getDeviceState(dev) {
+            if (dev?.returned === true) return 'returned';   /* v22 */
             if (dev?.settled) return 'settled';
             if (dev?.status === 'suspended') {   /* v16 قديم: نحوله لحالته الأصلية + علامة تعليق (v17) */
                 const __p = dev.suspendPrevStatus;
@@ -1033,6 +1103,22 @@
             if (dev?.isFixed || dev?.status === 'fixed') return 'fixed';
             return 'pending';
         }
+
+        /* ===== v22: المرتجع + التعليق بيأثروا في الحسابات ===== */
+        function isReturned(dev) {
+            return !!(dev && !dev.deleted && dev.returned === true);
+        }
+        /* الجهاز محتسب فين: current = إجمالي تم الإصلاح الحالي / batch = مربع تصفية / null = مش محتسب */
+        function __devBucket(d) {
+            if (!d || d.deleted) return null;
+            if (isReturned(d)) return null;                      /* v22: المرتجع خارج أي حساب */
+            if (d.settled && d.returnedRejected) return null;     /* v18: مرتجع مرفوض خارج حساب التصفية */
+            if (isHeld(d)) return null;                          /* v22: المعلق بيتشال حسابه */
+            if (d.settled) return 'batch';
+            const st = getDeviceState(d);
+            return (st === 'pending' || st === 'fixed') ? 'current' : null;
+        }
+        function __devBucketId(d) { return (d && d.settledBatch) ? d.settledBatch : 'batch_default'; }
 
         function updateSyncStatus(color, text) {
             const ind = document.getElementById('syncIndicator');
@@ -2832,7 +2918,7 @@ function createSyncEngine(cfg) {
         }
 
         async function settleFixedRepairedWork() {
-            const fixedTargets = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed');
+            const fixedTargets = repairedDevices.filter(d => d && !d.deleted && !d.settled && !isHeld(d) && !isReturned(d) && getDeviceState(d) === 'fixed');   /* v22: المعلق مش بيتصفّى */
             if (fixedTargets.length === 0) {
                 alert("لا توجد أجهزة بحالة «تم الإصلاح» لتصفيتها حالياً.");
                 return;
@@ -2862,7 +2948,9 @@ function createSyncEngine(cfg) {
             const { partsTotal, netRepair, totalAmount } = calcDeviceTotals(dev);
             const state = getDeviceState(dev);
 
-            const statusBadge = state === 'settled'
+            const statusBadge = state === 'returned'
+                ? `<span class="status-pill pill-rejected">↩️ مرتجع</span>`
+                : state === 'settled'
                 ? `<span class="status-pill pill-settled">📦 مُصفّى</span>`
                 : (state === 'suspended'
                     ? ``
@@ -2951,6 +3039,7 @@ function createSyncEngine(cfg) {
                 ${rejectReasonBlock}
                 ${suspendReasonBlock}
                 ${dev.returnedRejected ? `<div class="bg-red-50 p-3.5 rounded-2xl border border-red-200"><div class="text-[11px] text-red-700 font-black mb-1">↩️ مرتجع مرفوض (خارج حساب التصفية)</div><div class="font-bold text-sm text-red-900 selectable">${escapeHtml(dev.returnNote || '')}</div></div>` : ''}
+                ${isReturned(dev) ? `<div class="bg-rose-50 p-3.5 rounded-2xl border border-rose-200"><div class="text-[11px] text-rose-700 font-black mb-1">↩️ مرتجع (خارج الحسابات)</div><div class="font-bold text-sm text-rose-900 selectable">${escapeHtml(dev.returnNote || '')}</div><div class="text-[11px] font-bold text-rose-600 mt-1">${dev.returnedFromSettled ? 'خرج من مربع تصفية' : 'خرج من تم الإصلاح'} — اضغط «تم الإصلاح» عشان حسابه يرجع.</div></div>` : ''}
 
                 <div class="space-y-3 pt-1">
                     <div class="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200 flex justify-between items-center">
@@ -2978,7 +3067,17 @@ function createSyncEngine(cfg) {
             const toggleFixedBtn = document.getElementById('detailsToggleFixedBtn');
             const rejectBtn = document.getElementById('detailsRejectBtn');
 
-            if (state === 'settled') {
+            if (state === 'returned') {
+                toggleFixedBtn.classList.remove('hidden');
+                rejectBtn.classList.add('hidden');
+                toggleFixedBtn.innerText = "✔️ تم الإصلاح";
+                toggleFixedBtn.className = "bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-black transition";
+                toggleFixedBtn.onclick = () => {
+                    const targetKey = viewingDeviceKey;
+                    closeRepairedDetailsModal();
+                    repairReturnedDevice(targetKey);
+                };
+            } else if (state === 'settled') {
                 toggleFixedBtn.classList.add('hidden');
                 rejectBtn.classList.add('hidden');
             } else {
@@ -3024,7 +3123,7 @@ function createSyncEngine(cfg) {
                 const partsSummary = partsList.length > 0
                     ? partsList.map(p => `${p.name}: ${p.price} ج.م`).join('، ')
                     : 'لا يوجد';
-                const stateLabel = state === 'settled' ? 'مُصفّى' : (state === 'rejected' ? 'تم الرفض' : (state === 'fixed' ? 'تم الإصلاح' : 'جاري العمل'));
+                const stateLabel = state === 'returned' ? 'مرتجع' : (state === 'settled' ? 'مُصفّى' : (state === 'rejected' ? 'تم الرفض' : (state === 'fixed' ? 'تم الإصلاح' : 'جاري العمل')));
                 const text = [
                     `الحالة: ${stateLabel}`,
                     `العميل: ${dev.ownerName}`,
@@ -3166,6 +3265,24 @@ function createSyncEngine(cfg) {
                 updatedAt
             };
 
+            /* v22: لو الرقم اتغير نوري قبل/بعد (فرق أعلى يضاف، أقل ينزل) */
+            try {
+                const __oldT = calcDeviceTotals(currentDev || {});
+                const __amountChanged = Math.round(__oldT.totalAmount * 100) !== Math.round(totalAmount * 100)
+                    || Math.round(__oldT.partsTotal * 100) !== Math.round(partsTotal * 100);
+                if (__amountChanged) {
+                    const __diff = Math.round((totalAmount - __oldT.totalAmount) * 100) / 100;
+                    const __where = currentDev && currentDev.settled ? 'إجمالي التصفية' : 'إجمالي تم الإصلاح';
+                    const choice = await showImpactModal({
+                        title: '✏️ تعديل حساب جهاز',
+                        intro: `حساب الجهاز اتغير من <span class="font-mono font-black">${__oldT.totalAmount.toLocaleString()} ج</span> لـ <span class="font-mono font-black">${totalAmount.toLocaleString()} ج</span> (الفرق <span class="font-mono font-black ${__diff >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${__diff >= 0 ? '+' : ''}${__diff.toLocaleString()} ج</span>). الفرق ده هيتضاف أو ينزل من ${__where}، وقطع الغيار كمان بتتحدّث.`,
+                        batchId: (currentDev && currentDev.settled) ? __devBucketId(currentDev) : null,
+                        options: [{ id: 'ok', short: 'بعد التعديل', label: '✏️ تأكيد التعديل', cls: 'bg-blue-600 hover:bg-blue-700 text-white', over: { [editingDeviceKey]: { pricingMode: 'deduct_parts', totalAmount: totalAmount, parts: parts, partsTotal: partsTotal, repairCost: netRepair, netRepair: netRepair } } }]
+                    });
+                    if (choice !== 'ok') return;
+                }
+            } catch (e) { /* لو حصل أي خطأ في المعاينة نكمل عادي */ }
+
             updates.devHistory = pushDevHistory(currentDev || {}, 'تعديل بيانات ✏️',
                 __editDiffNote(currentDev, updates) || 'تعديل بدون تغيير في الأرقام');
 
@@ -3247,7 +3364,7 @@ function createSyncEngine(cfg) {
             tbody.innerHTML = shown.map(d => {
                 const key = escapeJsStr(d._key);
                 const st = getDeviceState(d);
-                const stLabel = st === 'settled' ? 'مُصفّى' : (st === 'suspended' ? 'معلق' : (st === 'rejected' ? 'تم الرفض' : (st === 'fixed' ? 'تم الإصلاح' : 'جاري العمل')));
+                const stLabel = st === 'returned' ? 'مرتجع' : (st === 'settled' ? 'مُصفّى' : (st === 'suspended' ? 'معلق' : (st === 'rejected' ? 'تم الرفض' : (st === 'fixed' ? 'تم الإصلاح' : 'جاري العمل'))));
                 const pillCls = st === 'settled' ? 'pill-settled' : (st === 'suspended' ? 'pill-suspended' : (st === 'rejected' ? 'pill-rejected' : (st === 'fixed' ? 'pill-fixed' : 'pill-pending')));
                 const delTs = __tsNum(d.deletedAt) || __tsNum(d.updatedAt);
                 const t = calcDeviceTotals(d);
@@ -3389,11 +3506,25 @@ function createSyncEngine(cfg) {
             if (isHeld(dev)) { scrollToSuspendedPanel(); return; }
             const st = getDeviceState(dev);
 
-            const hint = st === 'settled' ? "ملاحظة فقط، مفيش تأثير على الحسابات." : (st === 'rejected' ? "ملاحظة فقط." : "حسابه وقطع غياره زي ما هي.");
+            const __affects = (__devBucket(dev) !== null);   /* v22: هل الجهاز محتسب دلوقتي؟ */
+            const hint = __affects
+                ? "حساب الجهاز وقطعه هيتشالوا من الإجمالي وهو معلق، ويرجعوا أول ما تلغي التعليق أو تعمله تم الإصلاح."
+                : "ملاحظة فقط، الجهاز مش محتسب أصلاً.";
             const reason = prompt("اكتب سبب تعليق الجهاز (هيظهر في قائمة المعلقة).\n" + hint, dev.suspendReason || "");
             if (reason === null) return;
             const cleanReason = reason.trim();
             if (!cleanReason) { alert("⚠️ يرجى كتابة سبب التعليق!"); return; }
+
+            if (__affects) {
+                const __t = calcDeviceTotals(dev);
+                const choice = await showImpactModal({
+                    title: '⏸ تعليق الجهاز',
+                    intro: `حساب الجهاز (${__t.totalAmount.toLocaleString()} ج) وقطع غياره (${__t.partsTotal.toLocaleString()} ج) هيتشالوا من ${dev.settled ? 'إجمالي التصفية' : 'إجمالي تم الإصلاح'} وهو معلق، ويرجعوا لما تلغي التعليق أو تعمله «تم الإصلاح».`,
+                    batchId: dev.settled ? __devBucketId(dev) : null,
+                    options: [{ id: 'ok', short: 'بعد التعليق', label: '⏸ تأكيد التعليق', cls: 'bg-violet-600 hover:bg-violet-700 text-white', over: { [key]: { onHold: true } } }]
+                });
+                if (choice !== 'ok') return;
+            }
 
             const nowTs = Date.now();
             try {
@@ -3404,7 +3535,7 @@ function createSyncEngine(cfg) {
                     suspendedAt: nowTs,
                     updatedAt: nowTs
                 };
-                upd.devHistory = pushDevHistory(dev, 'تعليق ⏸', 'السبب: ' + cleanReason);
+                upd.devHistory = pushDevHistory(dev, 'تعليق ⏸', 'السبب: ' + cleanReason, dev.settled ? null : 'out');
                 suspendedPanelPref = true;   /* افتح قائمة المعلقة عشان تشوف الجهاز */
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
@@ -3418,9 +3549,23 @@ function createSyncEngine(cfg) {
         async function releaseHold(key) {
             const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
             if (!dev) return;
+            const __afterBucket = __devBucket(Object.assign({}, dev, { onHold: false, status: dev.status === 'suspended' ? (dev.suspendPrevStatus || 'pending') : dev.status }));
+            const __willCount = (__afterBucket !== null);        /* هيرجع لأي حساب (حالي أو تصفية) */
+            const __countsAgain = (__afterBucket === 'current');  /* هيرجع لإجمالي تم الإصلاح الحالي */
+            const __settledBack = (__afterBucket === 'batch');
+            if (__willCount) {
+                const __t2 = calcDeviceTotals(dev);
+                const choice = await showImpactModal({
+                    title: '↩️ إلغاء التعليق',
+                    intro: `حساب الجهاز (${__t2.totalAmount.toLocaleString()} ج) وقطع غياره (${__t2.partsTotal.toLocaleString()} ج) هيرجعوا ${dev.settled ? 'لإجمالي التصفية' : 'لإجمالي تم الإصلاح'} زي ما كانوا.`,
+                    batchId: dev.settled ? __devBucketId(dev) : null,
+                    options: [{ id: 'ok', short: 'بعد إلغاء التعليق', label: '↩️ تأكيد إلغاء التعليق', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white', over: { [key]: { onHold: false } } }]
+                });
+                if (choice !== 'ok') return;
+            }
             const nowTs = Date.now();
             const upd = { onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null, updatedAt: nowTs };
-            upd.devHistory = pushDevHistory(dev, 'إلغاء التعليق ↩️', 'الجهاز فضل في حالته');
+            upd.devHistory = pushDevHistory(dev, 'إلغاء التعليق ↩️', 'الجهاز فضل في حالته', __countsAgain ? 'in' : null);
             if (dev.status === 'suspended') {   /* v16 قديم */
                 const stv = getDeviceState(dev);
                 upd.status = stv;
@@ -3446,14 +3591,14 @@ function createSyncEngine(cfg) {
                 const d = (overrides && overrides[d0._key]) ? Object.assign({}, d0, overrides[d0._key]) : d0;
                 if (d.deleted) return;
                 const t = calcDeviceTotals(d);
-                if (d.settled) {
-                    const b = d.settledBatch || 'batch_default';
+                const __b = __devBucket(d);   /* v22: نفس قواعد الحساب الحقيقية بالظبط */
+                if (__b === 'batch') {
+                    const b = __devBucketId(d);
                     if (!out.batches[b]) out.batches[b] = { work: 0, parts: 0, net: 0 };
-                    if (!d.returnedRejected) { out.batches[b].work += t.totalAmount; out.batches[b].parts += t.partsTotal; out.batches[b].net += t.netRepair; }
+                    out.batches[b].work += t.totalAmount; out.batches[b].parts += t.partsTotal; out.batches[b].net += t.netRepair;
                     return;
                 }
-                const st = getDeviceState(d);
-                if (st === 'pending' || st === 'fixed') { out.total += t.totalAmount; out.parts += t.partsTotal; out.net += t.netRepair; }
+                if (__b === 'current') { out.total += t.totalAmount; out.parts += t.partsTotal; out.net += t.netRepair; }
             });
             /* v20: الهوالك المسجلة كقطع/تالف بقت جزء من إجمالي قطع الغيار */
             out.parts += activeExpenses().filter(l => expenseKindOf(l) === 'part' && (!dropExpKey || l._key !== dropExpKey))
@@ -3540,13 +3685,14 @@ function createSyncEngine(cfg) {
 
         /* ===== v19: خط سير الجهاز (سجل مختصر جوه الجهاز نفسه) ===== */
         const DEV_HISTORY_MAX = 80;
-        function pushDevHistory(dev, action, note) {
+        function pushDevHistory(dev, action, note, acct) {
             const arr = (dev && Array.isArray(dev.devHistory)) ? dev.devHistory.slice() : [];
             arr.push({
                 ts: Date.now(),
                 action: String(action || ''),
                 note: String(note || ''),
-                at: new Date().toLocaleString('ar-EG')
+                at: new Date().toLocaleString('ar-EG'),
+                acct: (acct === 'in' || acct === 'out') ? acct : null   /* v22: اتجاه الحركة في حساب الإجماليات */
             });
             while (arr.length > DEV_HISTORY_MAX) arr.shift();
             return arr;
@@ -3684,6 +3830,101 @@ function createSyncEngine(cfg) {
             }
         }
 
+        /* ===== v22: المرتجع — يخرج من الحسابات ويروح قائمة «مرتجعات» ===== */
+        async function markDeviceReturned(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev) return;
+            if (isReturned(dev)) { alert('الجهاز ده متسجل مرتجع بالفعل.'); return; }
+            const st = getDeviceState(dev);
+            if (st === 'rejected') { alert('الجهاز مرفوض — المرتجع بيتسجل من «تم الإصلاح» أو من «التصفيات».'); return; }
+            const reason = prompt("اكتب ملاحظة المرتجع (هتظهر جنب الجهاز وفي خط سيره):", 'مرتجع من العميل');
+            if (reason === null) return;
+            const cleanReason = reason.trim() || 'مرتجع';
+            const t = calcDeviceTotals(dev);
+            const wasSettled = !!dev.settled;
+            const choice = await showImpactModal({
+                title: '↩️ تسجيل الجهاز كمرتجع',
+                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيتسجل «مرتجع» ويروح لقائمة «مرتجعات»، وحسابه (${t.totalAmount.toLocaleString()} ج) هيخرج من ${wasSettled ? 'إجمالي التصفية' : 'إجمالي تم الإصلاح'}، وقطع غياره (${t.partsTotal.toLocaleString()} ج) كمان. لو صلحته تاني هيرجع «تم الإصلاح» وحسابه يرجع.`,
+                batchId: wasSettled ? __devBucketId(dev) : null,
+                options: [{ id: 'ok', short: 'بعد المرتجع', label: '↩️ تأكيد المرتجع', cls: 'bg-rose-600 hover:bg-rose-700 text-white', over: { [key]: { returned: true } } }]
+            });
+            if (choice !== 'ok') return;
+            const nowTs = Date.now();
+            try {
+                const upd = {
+                    returned: true,
+                    returnNote: cleanReason,
+                    returnedTimestamp: nowTs,
+                    returnedFromSettled: wasSettled,
+                    returnedFromBatch: wasSettled ? __devBucketId(dev) : null,
+                    onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,
+                    updatedAt: nowTs
+                };
+                upd.devHistory = pushDevHistory(dev, 'مرتجع ↩️', 'الملاحظة: ' + cleanReason + (wasSettled ? ' | خرج من التصفية' : ' | خرج من تم الإصلاح'), 'out');
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog('مرتجع ↩️', dev, key, `الملاحظة: ${cleanReason}`);
+                setActiveSectionTab('returned');
+            } catch (err) {
+                alert("❌ تعذر تسجيل المرتجع: " + err.message);
+            }
+        }
+
+        /* تم الإصلاح من قائمة المرتجعات: حسابه يرجع لإجمالي تم الإصلاح */
+        async function repairReturnedDevice(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev || !isReturned(dev)) return;
+            const t = calcDeviceTotals(dev);
+            const choice = await showImpactModal({
+                title: '✔️ تم الإصلاح (جهاز مرتجع)',
+                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيرجع «تم الإصلاح» وحسابه (${t.totalAmount.toLocaleString()} ج) هيرجع لإجمالي تم الإصلاح، وقطع غياره (${t.partsTotal.toLocaleString()} ج) هترجع للحساب كمان.`,
+                batchId: dev.returnedFromSettled ? (dev.returnedFromBatch || 'batch_default') : null,
+                options: [{ id: 'ok', short: 'بعد الإصلاح', label: '✔️ تأكيد تم الإصلاح', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white', over: { [key]: { returned: false, settled: false, isFixed: true, status: 'fixed' } } }]
+            });
+            if (choice !== 'ok') return;
+            const nowTs = Date.now();
+            try {
+                const upd = {
+                    returned: false, returnNote: '', returnedTimestamp: null,
+                    settled: false, settledBatch: null, settledDate: null,
+                    status: 'fixed', isFixed: true, fixedTimestamp: nowTs, rejectReason: '',
+                    onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,
+                    updatedAt: nowTs
+                };
+                upd.devHistory = pushDevHistory(dev, 'تم الإصلاح ✔️', 'رجع من قائمة المرتجعات ودخل تم الإصلاح', 'in');
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog('تم الإصلاح ✔️ (من المرتجعات)', dev, key, 'الجهاز رجع تم الإصلاح');
+                setActiveSectionTab('fixed');
+            } catch (err) {
+                alert("❌ تعذر تحديث الحالة: " + err.message);
+            }
+        }
+
+        /* إلغاء المرتجع: الجهاز يرجع زي ما كان بالظبط */
+        async function undoDeviceReturn(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev || !isReturned(dev)) return;
+            const backToBatch = !!dev.returnedFromSettled;
+            const choice = await showImpactModal({
+                title: '↩️ إلغاء المرتجع',
+                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيرجع ${backToBatch ? 'لمربع التصفية اللي كان فيه' : '«تم الإصلاح»'} وحسابه يرجع زي ما كان.`,
+                batchId: backToBatch ? (dev.returnedFromBatch || 'batch_default') : null,
+                options: [{ id: 'ok', short: 'بعد الإلغاء', label: '↩️ تأكيد إلغاء المرتجع', cls: 'bg-slate-700 hover:bg-slate-800 text-white', over: { [key]: { returned: false } } }]
+            });
+            if (choice !== 'ok') return;
+            const nowTs = Date.now();
+            try {
+                const upd = { returned: false, returnNote: '', returnedTimestamp: null, updatedAt: nowTs };
+                upd.devHistory = pushDevHistory(dev, 'إلغاء المرتجع ↩️', 'المرتجع اتلغى والجهاز رجع زي ما كان', backToBatch ? null : 'in');
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog('إلغاء المرتجع ↩️', dev, key, 'الجهاز رجع زي ما كان');
+            } catch (err) {
+                alert("❌ تعذر إلغاء المرتجع: " + err.message);
+            }
+        }
+
         async function addKeptPartsExpense(dev, devKey, actionWord) {
             const pt = calcDeviceTotals(dev).partsTotal;
             if (!(pt > 0)) return null;
@@ -3726,7 +3967,7 @@ function createSyncEngine(cfg) {
             if (!listEl) return;
 
             if (!list.length) {
-                listEl.innerHTML = `<div class="text-center text-[11px] text-slate-400 font-bold px-3 py-10 leading-relaxed">مفيش أجهزة معلقة<br><span class="text-[10px] font-bold text-slate-300">أي جهاز تعلقه هيظهر هنا للملاحظة. حسابه بيفضل زي ما هو.</span></div>`;
+                listEl.innerHTML = `<div class="text-center text-[11px] text-slate-400 font-bold px-3 py-10 leading-relaxed">مفيش أجهزة معلقة<br><span class="text-[10px] font-bold text-slate-300">أي جهاز تعلقه هيظهر هنا. حسابه وقطعه بيتشالوا من الإجمالي لحد ما تلغي التعليق أو تعمله تم الإصلاح.</span></div>`;
                 return;
             }
 
@@ -3739,7 +3980,7 @@ function createSyncEngine(cfg) {
                     : (st === 'rejected' ? `<span class="status-pill pill-rejected shrink-0">❌ مرفوض</span>`
                     : (st === 'fixed' ? `<span class="status-pill pill-fixed shrink-0">✔️ تم الإصلاح</span>`
                     : `<span class="status-pill pill-pending shrink-0">⏳ جاري العمل</span>`));
-                const acct = st === 'settled' ? 'مُصفّى: ارفض أو رجّعه' : (st === 'rejected' ? 'غير محتسب' : 'محتسب زي ما هو');
+                const acct = st === 'returned' ? 'مرتجع: غير محتسب' : (st === 'settled' ? 'مُصفّى: مش محتسب وهو معلق' : (st === 'rejected' ? 'غير محتسب' : 'مش محتسب وهو معلق'));
                 const mainBtns = (st === 'pending')
                     ? `<button type="button" onclick="toggleDeviceFixed('${key}')" class="col-span-2 bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">✔️ تم الإصلاح</button>
                        <button type="button" onclick="rejectRepairedDevice('${key}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1.5 rounded-xl text-[11px] font-black transition shadow-sm">❌ رفض</button>`
@@ -3811,6 +4052,11 @@ function createSyncEngine(cfg) {
                 ? `<div class="mt-1.5 text-[11px] font-bold text-violet-900 bg-violet-50 border border-violet-200 px-2.5 py-1 rounded-lg selectable">⏸ سبب التعليق: ${escapeHtml(dev.suspendReason)}</div>`
                 : '';
 
+            /* v22: ملاحظة المرتجع */
+            const returnNoteTag = isReturned(dev)
+                ? `<div class="mt-1.5 text-[11px] font-bold text-rose-900 bg-rose-100/90 border border-rose-200 px-2.5 py-1 rounded-lg selectable">↩️ مرتجع${dev.returnNote ? ': ' + escapeHtml(dev.returnNote) : ''}</div>`
+                : '';
+
             const __heldBtn = isHeld(dev)
                 ? `<button type="button" onclick="releaseHold('${safeKey}')" class="bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ إلغاء التعليق</button>`
                 : `<button type="button" onclick="suspendDevice('${safeKey}')" class="bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏸ تعليق</button>`;
@@ -3833,7 +4079,9 @@ function createSyncEngine(cfg) {
                 } else {
                     statusChip = `<span class="status-pill pill-settled">📦 مُصفّى</span>`;
                 }
-                actionButtons = __heldBtn;
+                actionButtons = `
+                    <button type="button" onclick="markDeviceReturned('${safeKey}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ مرتجع</button>
+                    ${__heldBtn}`;
                 if (isHeld(dev)) {
                     actionButtons = `
                         <button type="button" onclick="rejectSettledReturn('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ رفض</button>
@@ -3842,6 +4090,13 @@ function createSyncEngine(cfg) {
                 } else if (__retRej) {
                     actionButtons = `<button type="button" onclick="returnSettledToWork('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">🔧 رجوع للعمل</button>`;
                 }
+            } else if (state === 'returned') {
+                rowStyleCls = 'row-rejected';
+                statusChip = `<span class="status-pill pill-rejected">↩️ مرتجع</span>`;
+                actionButtons = `
+                    <button type="button" onclick="repairReturnedDevice('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
+                    <button type="button" onclick="undoDeviceReturn('${safeKey}')" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ إلغاء المرتجع</button>
+                `;
             } else if (state === 'rejected') {
                 rowStyleCls = 'row-rejected';
                 statusChip = `<span class="status-pill pill-rejected">❌ تم الرفض</span>`;
@@ -3856,6 +4111,7 @@ function createSyncEngine(cfg) {
                 actionButtons = `
                     <button type="button" onclick="toggleDeviceFixed('${safeKey}')" class="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">⏳ جاري العمل</button>
                     <button type="button" onclick="rejectRepairedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ تم الرفض</button>
+                    <button type="button" onclick="markDeviceReturned('${safeKey}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ مرتجع</button>
                 ${__heldBtn}
                 `;
             }
@@ -3875,6 +4131,7 @@ function createSyncEngine(cfg) {
                         ${receiveNoteTag}
                         ${rejectReasonTag}
                         ${suspendReasonTag}
+                        ${returnNoteTag}
                         ${__retRej ? `<div class="mt-1.5 text-[11px] font-bold text-red-800 bg-red-100/90 border border-red-200 px-2.5 py-1 rounded-lg selectable">↩️ مرتجع مرفوض (خارج حساب التصفية)${dev.returnNote ? ': ' + escapeHtml(dev.returnNote) : ''}</div>` : ''}
                     </td>
                     <td class="p-4 text-center font-mono font-black text-emerald-700 text-base ${__retRej ? 'line-through opacity-50' : ''}">
@@ -3924,9 +4181,7 @@ function createSyncEngine(cfg) {
         function __ledgerCurrent(metric) {
             let work = 0, parts = 0, net = 0;
             (repairedDevices || []).forEach(d => {
-                if (!d || d.deleted || d.settled) return;
-                const st = getDeviceState(d);
-                if (st !== 'pending' && st !== 'fixed') return;
+                if (__devBucket(d) !== 'current') return;   /* v22 */
                 const t = calcDeviceTotals(d);
                 work += t.totalAmount; parts += t.partsTotal; net += t.netRepair;
             });
@@ -3961,8 +4216,16 @@ function createSyncEngine(cfg) {
                 if (__tsNum(d.rejectedTimestamp)) steps.push({ ts: __tsNum(d.rejectedTimestamp), kind: 'out', label: 'اترفض ❌' });
                 (Array.isArray(d.devHistory) ? d.devHistory : []).forEach(h => {
                     const a = String((h && h.action) || '');
-                    if (/استرجاع|رجوع للعمل|رجوع جاري العمل|تم الإصلاح/.test(a)) steps.push({ ts: __tsNum(h.ts), kind: 'in', label: a.replace(/[\u2600-\u27BF\uFE0F]/g, '').trim() || 'رجع للحساب' });
+                    const __acct = h && h.acct;
+                    const __lbl = a.replace(/[\u2600-\u27BF\uFE0F]/g, '').trim();
+                    if (__acct === 'out') { steps.push({ ts: __tsNum(h.ts), kind: 'out', label: __lbl || 'خرج من الحساب' }); return; }   /* v22 */
+                    if (__acct === 'in') { steps.push({ ts: __tsNum(h.ts), kind: 'in', label: __lbl || 'رجع للحساب' }); return; }        /* v22 */
+                    if (/استرجاع|رجوع للعمل|رجوع جاري العمل|تم الإصلاح/.test(a)) steps.push({ ts: __tsNum(h.ts), kind: 'in', label: __lbl || 'رجع للحساب' });
                 });
+                /* v22: جهاز معلق من غير حركة تعليق مسجلة (بيانات قديمة) — بنشرحها بدل ما نعمل صف «رصيد سابق» */
+                if (isHeld(d) && __tsNum(d.suspendedAt) && !steps.some(x => x.kind === 'out' && x.ts === __tsNum(d.suspendedAt))) {
+                    steps.push({ ts: __tsNum(d.suspendedAt), kind: 'out', label: 'اتعلق ⏸' });
+                }
                 if (__tsNum(d.settledTimestamp)) steps.push({ ts: __tsNum(d.settledTimestamp), kind: 'out', label: 'اتصفّى 📦' });
                 if (__tsNum(d.deletedAt)) steps.push({ ts: __tsNum(d.deletedAt), kind: 'out', label: 'اتحذف 🗑️' });
                 steps.sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -4248,6 +4511,7 @@ function createSyncEngine(cfg) {
             const qRejected = (document.getElementById('rejectedSearchInput')?.value || '').toLowerCase().trim();
             const qSettled = (document.getElementById('settledSearchInput')?.value || '').toLowerCase().trim();
             const qGlobal = (document.getElementById('globalSearchInput')?.value || '').toLowerCase().trim();
+            const qReturned = (document.getElementById('returnedSearchInput')?.value || '').toLowerCase().trim();
 
             const makeMatcher = (query) => (d) => {
                 if (!query) return true;
@@ -4257,7 +4521,7 @@ function createSyncEngine(cfg) {
                 const st = getDeviceState(d);
                 const { totalAmount, partsTotal, netRepair } = calcDeviceTotals(d);
                 const settledWord = d.settled ? 'مُصفّى مصفى تصفية' : '';
-                const statusWord = `${isHeld(d) ? 'معلق تعليق موقوف ' : ''}${(st === 'rejected' ? 'مرفوض مرفوضة لم يتم' : (st === 'fixed' ? 'تم الإصلاح تم الاستلام' : 'جاري العمل'))} ${settledWord}`;
+                const statusWord = `${isHeld(d) ? 'معلق تعليق موقوف ' : ''}${(st === 'returned' ? 'مرتجع مرتجعات' : (st === 'rejected' ? 'مرفوض مرفوضة لم يتم' : (st === 'fixed' ? 'تم الإصلاح تم الاستلام' : 'جاري العمل')))} ${settledWord} ${isReturned(d) ? (d.returnNote || '') : ''}`;
                 const hay = `${d.ownerName || ''} ${d.ownerPhone || ''} ${d.deviceModel || ''} ${d.issueDesc || ''} ${d.receiveNotes || ''} ${d.rejectReason || ''} ${d.suspendReason || ''} ${d.repairCost || ''} ${d.netRepair || ''} ${d.totalAmount || ''} ${totalAmount} ${partsTotal} ${netRepair} ${d.date || ''} ${d.settledDate || ''} ${d.settledBatch || ''} ${partsText} ${statusWord}`.toLowerCase();
                 return hay.includes(query);
             };
@@ -4277,10 +4541,11 @@ function createSyncEngine(cfg) {
                 return __tsNum(b && b.timestamp) - __tsNum(a && a.timestamp);
             };
 
-            const allPending = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'pending').sort(sortByNewest);
-            const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'fixed').sort(sortByNewest);
-            const allRejected = repairedDevices.filter(d => d && !d.deleted && !d.settled && getDeviceState(d) === 'rejected').sort(sortByNewest);
-            const allSettled = repairedDevices.filter(d => d && !d.deleted && !!d.settled).sort(sortByNewest);
+            const allPending = repairedDevices.filter(d => d && !d.deleted && !d.settled && !isReturned(d) && getDeviceState(d) === 'pending').sort(sortByNewest);
+            const allFixed = repairedDevices.filter(d => d && !d.deleted && !d.settled && !isReturned(d) && getDeviceState(d) === 'fixed').sort(sortByNewest);
+            const allRejected = repairedDevices.filter(d => d && !d.deleted && !d.settled && !isReturned(d) && getDeviceState(d) === 'rejected').sort(sortByNewest);
+            const allSettled = repairedDevices.filter(d => d && !d.deleted && !!d.settled && !isReturned(d)).sort(sortByNewest);
+            const allReturned = repairedDevices.filter(d => d && !d.deleted && isReturned(d)).sort(sortByNewest);   /* v22 */
             const allSuspended = [];   /* v17: المعلق بيفضل في قسمه، فمفيش قايمة منفصلة في البحث */
 
             const globalPanel = document.getElementById('sectionGlobalSearchPanel');
@@ -4299,14 +4564,17 @@ function createSyncEngine(cfg) {
                 if (rPanel) rPanel.classList.add('hidden');
                 if (sPanel) sPanel.classList.add('hidden');
                 if (trPanel) trPanel.classList.add('hidden');
+                const __retPanel = document.getElementById('sectionReturnedPanel');
+                if (__retPanel) __retPanel.classList.add('hidden');
                 const globalMatcher = makeMatcher(qGlobal);
                 const gPending = allPending.filter(globalMatcher);
                 const gFixed = allFixed.filter(globalMatcher);
                 const gRejected = allRejected.filter(globalMatcher);
                 const gSettled = allSettled.filter(globalMatcher);
                 const gSuspended = allSuspended.filter(globalMatcher);
-                const globalResults = [...gPending, ...gFixed, ...gRejected, ...gSettled, ...gSuspended].sort(sortByNewest);
-                if (globalBadge) globalBadge.innerText = `${globalResults.length} نتيجة (جاري العمل: ${gPending.length} / تم الإصلاح: ${gFixed.length} / المرفوضة: ${gRejected.length} / التصفيات: ${gSettled.length} / معلقة: ${globalResults.filter(isHeld).length})`;
+                const gReturned = allReturned.filter(globalMatcher);
+                const globalResults = [...gPending, ...gFixed, ...gRejected, ...gSettled, ...gSuspended, ...gReturned].sort(sortByNewest);
+                if (globalBadge) globalBadge.innerText = `${globalResults.length} نتيجة (جاري العمل: ${gPending.length} / تم الإصلاح: ${gFixed.length} / المرفوضة: ${gRejected.length} / التصفيات: ${gSettled.length} / مرتجعات: ${gReturned.length} / معلقة: ${globalResults.filter(isHeld).length})`;
                 if (globalTbody) {
                     globalTbody.innerHTML = globalResults.length
                         ? globalResults.map(d => buildDeviceRowHTML(d)).join('')
@@ -4319,17 +4587,25 @@ function createSyncEngine(cfg) {
                 if (rPanel) rPanel.classList.toggle('hidden', activeSectionTab !== 'rejected');
                 if (sPanel) sPanel.classList.toggle('hidden', activeSectionTab !== 'settled');
                 if (trPanel) trPanel.classList.toggle('hidden', activeSectionTab !== 'trash');
+                const __retPanel2 = document.getElementById('sectionReturnedPanel');
+                if (__retPanel2) __retPanel2.classList.toggle('hidden', activeSectionTab !== 'returned');
             }
 
             const filteredPending = allPending.filter(makeMatcher(qPending));
             const filteredFixed = allFixed.filter(makeMatcher(qFixed));
             const filteredRejected = allRejected.filter(makeMatcher(qRejected));
 
-            const activeForHeader = [...allPending, ...allFixed];
+            /* v22: إجمالي تم الإصلاح = الأجهزة اللي في الحساب الحالي بس (المعلق والمرتجع والمُصفّى مش محتسبين) */
             let grandNetRepair = 0;
             let grandPartsCost = 0;
             let grandTotal = 0;
-            activeForHeader.forEach(d => {
+            let __heldNotCounted = 0;
+            (repairedDevices || []).forEach(d => {
+                if (__devBucket(d) !== 'current') {
+                    const __st0 = d && !d.deleted ? getDeviceState(d) : '';
+                    if (isHeld(d) && !isReturned(d) && (__st0 === 'pending' || __st0 === 'fixed')) __heldNotCounted++;
+                    return;
+                }
                 const t = calcDeviceTotals(d);
                 grandNetRepair += t.netRepair;
                 grandPartsCost += t.partsTotal;
@@ -4369,7 +4645,9 @@ function createSyncEngine(cfg) {
             let fixedWorkSum = 0;
             let fixedPartsSum = 0;
             let fixedNetSum = 0;
+            let __fixedHeld = 0;
             filteredFixed.forEach(d => {
+                if (isHeld(d)) { __fixedHeld++; return; }   /* v22: المعلق مش محتسب */
                 const t = calcDeviceTotals(d);
                 fixedWorkSum += t.totalAmount;
                 fixedPartsSum += t.partsTotal;
@@ -4382,7 +4660,7 @@ function createSyncEngine(cfg) {
             if (expFooterEl) expFooterEl.innerHTML = `${activeExpTotal.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
 
             document.getElementById('fixedStatsBadge').innerText = `تم الإصلاح: ${filteredFixed.length} جهاز | صافي: ${fixedNetSum.toLocaleString()} ج`;
-            document.getElementById('fixedFooterCount').innerText = filteredFixed.length.toLocaleString();
+            document.getElementById('fixedFooterCount').innerHTML = filteredFixed.length.toLocaleString() + (__fixedHeld ? ` <span class="text-rose-600">(منها ${__fixedHeld} معلق مش محتسب)</span>` : '');
             document.getElementById('fixedFooterWorkTotal').innerHTML = `${fixedWorkSum.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
             document.getElementById('fixedFooterPartsTotal').innerHTML = `${fixedPartsSum.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
             const fixedFooterNetEl = document.getElementById('fixedFooterNetTotal');
@@ -4413,6 +4691,27 @@ function createSyncEngine(cfg) {
                 rejectedTbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400 font-bold text-sm">لا توجد أجهزة مرفوضة حالياً</td></tr>`;
             } else {
                 rejectedTbody.innerHTML = filteredRejected.map(d => buildDeviceRowHTML(d, 'rejected')).join('');
+            }
+
+            // 3.5 v22: جدول المرتجعات
+            const returnedTbody = document.getElementById('returnedTableBody');
+            const filteredReturned = allReturned.filter(makeMatcher(qReturned));
+            let retWorkSum = 0;
+            let retPartsSum = 0;
+            filteredReturned.forEach(d => {
+                const t = calcDeviceTotals(d);
+                retWorkSum += t.totalAmount;
+                retPartsSum += t.partsTotal;
+            });
+            if (document.getElementById('tabCountReturned')) document.getElementById('tabCountReturned').innerText = allReturned.length;
+            if (document.getElementById('returnedCountBadge')) document.getElementById('returnedCountBadge').innerText = `${allReturned.length} جهاز`;
+            if (document.getElementById('returnedDevicesCountLabel')) document.getElementById('returnedDevicesCountLabel').innerText = filteredReturned.length.toLocaleString();
+            if (document.getElementById('returnedWorkSummary')) document.getElementById('returnedWorkSummary').innerHTML = `${retWorkSum.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
+            if (document.getElementById('returnedPartsSummary')) document.getElementById('returnedPartsSummary').innerHTML = `${retPartsSum.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
+            if (returnedTbody) {
+                returnedTbody.innerHTML = filteredReturned.length
+                    ? filteredReturned.map(d => buildDeviceRowHTML(d, 'returned')).join('')
+                    : `<tr><td colspan="7" class="p-8 text-center text-slate-400 font-bold text-sm">مفيش أجهزة مرتجعة حالياً</td></tr>`;
             }
 
             // 4. المربعات المستقلة لكل عملية تصفية داخل زر التصفيات
@@ -4469,8 +4768,10 @@ function createSyncEngine(cfg) {
                 let bParts = 0;
 
                 let bReturned = 0;
+                let bHeld = 0;
                 batch.items.forEach(d => {
                     if (d.returnedRejected) { bReturned++; return; }   /* v18: المرتجع المرفوض خارج الحساب */
+                    if (isHeld(d)) { bHeld++; return; }                /* v22: المعلق بيتشال حسابه من التصفية */
                     const t = calcDeviceTotals(d);
                     bNet += t.netRepair;
                     bWork += t.totalAmount;
@@ -4511,7 +4812,7 @@ function createSyncEngine(cfg) {
                                 <div class="flex flex-wrap items-center gap-6 sm:gap-10">
                                     <div>
                                         <p class="text-xs text-slate-500 font-black mb-1">الإجمالي</p>
-                                        <div class="text-2xl sm:text-3xl font-black font-mono text-emerald-600 leading-none">
+                                        <div class="text-2xl sm:text-3xl font-black font-mono ${bWork < 0 ? 'text-red-600' : 'text-emerald-600'} leading-none">
                                             ${bWork.toLocaleString()} <span class="text-sm font-bold">ج.م</span>
                                         </div>
                                     </div>
@@ -4532,7 +4833,7 @@ function createSyncEngine(cfg) {
                                 </div>
 
                                 <div class="text-xs font-black text-slate-500">
-                                    عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>${bReturned ? ` <span class="text-red-700">| منها ${bReturned} مرتجع مرفوض (خارج الحساب)</span>` : ''}
+                                    عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>${bReturned ? ` <span class="text-red-700">| منها ${bReturned} مرتجع مرفوض (خارج الحساب)</span>` : ''}${bHeld ? ` <span class="text-violet-700">| منها ${bHeld} معلق (مش محتسب)</span>` : ''}
                                 </div>
                             </div>
                         </div>
