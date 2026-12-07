@@ -1064,6 +1064,11 @@
             return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         }
 
+        /* v24: تواريخ LTR — شيل علامات الاتجاه المخفية (RLM/LRM) اللي بتلخبط ترتيب التاريخ */
+        function __dtClean(t) {
+            return String(t == null ? '' : t).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+        }
+
         function escapeJsStr(str) {
             return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         }
@@ -3026,7 +3031,7 @@ function createSyncEngine(cfg) {
                     </div>
                     <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
                         <div class="text-[11px] text-slate-400 font-bold mb-1">التاريخ والوقت</div>
-                        <div class="font-bold text-xs text-slate-700 font-mono mt-1 selectable" dir="ltr">${escapeHtml(dev.date || '')}</div>
+                        <div class="font-bold text-xs text-slate-700 font-mono mt-1 selectable" dir="ltr">${escapeHtml(__dtClean(dev.date))}</div>
                     </div>
                 </div>
 
@@ -3135,7 +3140,7 @@ function createSyncEngine(cfg) {
                     `الإجمالي: ${totalAmount} ج.م`,
                     `قطع الغيار: ${partsSummary} (إجمالي القطع: ${partsTotal} ج.م)`,
                     `صافي الإجمالي بعد الخصم: ${netRepair} ج.م`,
-                    `التاريخ: ${dev.date || ''}`
+                    `التاريخ: ${__dtClean(dev.date)}`
                 ].filter(Boolean).join('\n');
                 navigator.clipboard?.writeText(text).then(() => {
                     triggerLiveAlert("📋 تم النسخ", "تم نسخ تفاصيل الجهاز إلى الحافظة.", new Date().toLocaleString('ar-EG'));
@@ -3160,7 +3165,7 @@ function createSyncEngine(cfg) {
                             <p><strong>العطل / الإصلاح:</strong> ${escapeHtml(dev.issueDesc || '-')}</p>
                             ${dev.receiveNotes ? `<p><strong>ملاحظات الاستلام:</strong> ${escapeHtml(dev.receiveNotes)}</p>` : ''}
                             ${dev.rejectReason ? `<p><strong>سبب الرفض:</strong> ${escapeHtml(dev.rejectReason)}</p>` : ''}
-                            <p><strong>التاريخ والوقت:</strong> <span dir="ltr">${escapeHtml(dev.date || '')}</span></p>
+                            <p><strong>التاريخ والوقت:</strong> <span dir="ltr">${escapeHtml(__dtClean(dev.date))}</span></p>
                         </div>
                         <div class="box">
                             <p style="font-size:16px"><strong>1. الإجمالي:</strong> ${totalAmount.toLocaleString()} ج.م</p>
@@ -3382,7 +3387,7 @@ function createSyncEngine(cfg) {
                         <span class="status-pill ${pillCls}">${stLabel}</span>
                         <div class="text-[11px] font-mono text-slate-500 mt-1">${t.netRepair.toLocaleString()} ج.م</div>
                     </td>
-                    <td class="p-4 text-center font-mono text-[11px] text-slate-500 whitespace-nowrap" dir="ltr">${escapeHtml(d.date || '')}</td>
+                    <td class="p-4 text-center font-mono text-[11px] text-slate-500 whitespace-nowrap" dir="ltr">${escapeHtml(__dtClean(d.date))}</td>
                     <td class="p-4 text-center font-mono text-[11px] text-slate-500">${delTs ? escapeHtml(fmtShort(delTs)) : '—'}</td>
                     <td class="p-4 text-center whitespace-nowrap min-w-[180px]">
                         <div class="flex flex-wrap items-center justify-center gap-1.5">
@@ -4124,7 +4129,7 @@ function createSyncEngine(cfg) {
                         ${netRepair.toLocaleString()} ج.م
                     </td>
                     <td class="p-4 text-center font-mono text-[11px] text-slate-500 whitespace-nowrap" dir="ltr">
-                        ${escapeHtml(dev.date || '')}
+                        ${escapeHtml(__dtClean(dev.date))}
                         ${fixedAtTag}
                     </td>
                     <td onclick="event.stopPropagation()" class="p-4 text-center whitespace-nowrap">
@@ -4316,7 +4321,7 @@ function createSyncEngine(cfg) {
                 return `<tr class="hover:bg-violet-50/40 transition">
                     <td class="p-4 font-black text-slate-800 text-sm"><div>${escapeHtml(l.name)}</div><div class="mt-1">${kindChip}</div></td>
                     <td class="p-4 text-center font-mono font-black text-violet-700">${(parseFloat(l.cost) || 0).toLocaleString()} ج.م</td>
-                    <td class="p-4 text-center text-xs font-bold text-slate-500">${escapeHtml(l.date || '')}</td>
+                    <td class="p-4 text-center text-xs font-bold text-slate-500" dir="ltr">${escapeHtml(__dtClean(l.date))}</td>
                     <td class="p-4 text-center">${settledBadge}</td>
                     <td class="p-4 text-center whitespace-nowrap">
                         ${l.settled
@@ -4758,7 +4763,7 @@ function createSyncEngine(cfg) {
                                 <span>📦 تصفية #${batchNumber}</span>
                                 <span class="bg-white/15 text-white text-xs px-3 py-0.5 rounded-full font-mono">${batch.items.length} جهاز</span>
                             </div>
-                            <span class="text-xs font-mono text-slate-300" dir="ltr">${escapeHtml(batch.settledDate || '')}</span>
+                            <span class="text-xs font-mono text-slate-300" dir="ltr">${escapeHtml(__dtClean(batch.settledDate))}</span>
                         </div>
 
                         <div class="overflow-x-auto bg-white">
@@ -4901,7 +4906,7 @@ function createSyncEngine(cfg) {
                         </div>
                         <div class="flex justify-between items-center text-[9px] text-slate-400 font-mono mt-1.5 pt-1 border-t border-slate-100">
                             <span dir="ltr">${escapeHtml(log.ownerPhone || '')}</span>
-                            <span dir="ltr">${escapeHtml(log.date || '')}</span>
+                            <span dir="ltr">${escapeHtml(__dtClean(log.date))}</span>
                         </div>
                     </div>
                 `;
