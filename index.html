@@ -2229,7 +2229,8 @@ function createSyncEngine(cfg) {
             let keepSel = null; try { if (keepId && a.setSelectionRange && a.selectionStart !== undefined) keepSel = a.selectionStart; } catch (e) {}
             try {
                 if (modalOpen('repairedDetailsModal') && viewingDeviceKey ) openRepairedDetailsModal(viewingDeviceKey);
-                if (modalOpen('editRepairedModal') && editingDeviceKey ) openEditRepairedModal(editingDeviceKey);
+                /* v26: ممنوع إعادة فتح نافذة التعديل وهي بتحفظ — عشان الضغطة الواحدة تفضل حركة واحدة */
+                if (modalOpen('editRepairedModal') && editingDeviceKey && !__editSaving) openEditRepairedModal(editingDeviceKey);
                 if (modalOpen('expenseEditModal') && editingExpenseKey ) openExpenseEdit(editingExpenseKey);
             } catch (e) {}
             try {
@@ -3214,6 +3215,9 @@ function createSyncEngine(cfg) {
                 addPartRow('edit');
             }
             updateEditPreview();
+            __editSaving = false;     /* v26: كل فتحة نافذة تبدأ من غير أي قفل قديم */
+            const __openSaveBtn = document.getElementById('editSaveBtn');
+            if (__openSaveBtn) { __openSaveBtn.disabled = false; __openSaveBtn.innerText = EDIT_SAVE_LABEL; }
             const __em = document.getElementById('editRepairedModal');
             __em.classList.remove('hidden');
             __raiseAboveOpen(__em);   /* v25: نافذة التعديل تطلع فوق أي نافذة مفتوحة */
@@ -3223,10 +3227,15 @@ function createSyncEngine(cfg) {
             document.getElementById('editRepairedModal').classList.add('hidden');
             editingDeviceKey = null;
             __cancelPendingImpactModals();   /* v25: مفيش نافذة تأكيد تفضل معلقة ورا الشاشة */
+            __editSaving = false;            /* v26: القفل بيتفك على أي إغلاق (X أو إلغاء أو نجاح) */
+            const __closeSaveBtn = document.getElementById('editSaveBtn');
+            if (__closeSaveBtn) { __closeSaveBtn.disabled = false; __closeSaveBtn.innerText = EDIT_SAVE_LABEL; }
         }
 
         /* v25: حفظ التعديلات مرة واحدة بس — والنافذة تقفل فورًا بعد الحفظ */
         let __editSaving = false;
+        const EDIT_SAVE_LABEL = '💾 حفظ التعديلات';
+        const __EDIT_SAVE_TIMEOUT_MS = 20000;   /* v26: أقصى مدة يتقفل فيها الزرار لو السيرفر ما ردش */
         async function saveEditedRepairedDevice() {
             if (__editSaving) return;                 /* v25: أي ضغطة تانية أثناء الحفظ بتتجاهل */
             const __saveKey = editingDeviceKey;
@@ -3249,12 +3258,17 @@ function createSyncEngine(cfg) {
 
             __editSaving = true;
             const __saveBtn = document.getElementById('editSaveBtn');
-            if (__saveBtn) { __saveBtn.dataset.label = __saveBtn.innerText; __saveBtn.disabled = true; __saveBtn.innerText = '⏳ جاري الحفظ...'; }
-            const __releaseSave = function () {
+            if (__saveBtn) { __saveBtn.disabled = true; __saveBtn.innerText = '⏳ جاري الحفظ...'; }
+            let __saveReleased = false;
+            const __releaseSave = function () {              /* v26: مرة واحدة، وأي مسار بيرجّع الزرار لحالته */
+                if (__saveReleased) return;
+                __saveReleased = true;
                 __editSaving = false;
-                if (__saveBtn) { __saveBtn.disabled = false; if (__saveBtn.dataset.label) __saveBtn.innerText = __saveBtn.dataset.label; }
+                if (__saveBtn) { __saveBtn.disabled = false; __saveBtn.innerText = EDIT_SAVE_LABEL; }
             };
+            const __saveWatch = setTimeout(__releaseSave, __EDIT_SAVE_TIMEOUT_MS);
 
+            try {
             const partsTotal = parts.reduce((sum, p) => sum + (parseFloat(p.price) || 0), 0);
             const netRepair = totalAmount - partsTotal;
             const updatedAt = Date.now();
@@ -3308,7 +3322,7 @@ function createSyncEngine(cfg) {
             updates.devHistory = pushDevHistory(currentDev || {}, 'تعديل بيانات ✏️',
                 __editDiffNote(currentDev, updates) || 'تعديل بدون تغيير في الأرقام');
 
-            try {
+            {
                 let __write;
                 try {
                     __write = database.ref(`${DEVICES_PATH}/${__saveKey}`).update(updates);
@@ -3329,8 +3343,12 @@ function createSyncEngine(cfg) {
                     const __m = (__bad.reason && __bad.reason.message) ? __bad.reason.message : __bad.reason;
                     alert("⚠️ التعديل ظاهر عندك على الجهاز، بس مش اتأكد إنه وصل السيرفر: " + __m + "\nهيتزامن أول ما الاتصال يرجع.");
                 }
+            }
+            } catch (err) {
+                alert("❌ تعذر حفظ التعديلات: " + (err && err.message ? err.message : err));
             } finally {
-                __releaseSave();
+                clearTimeout(__saveWatch);
+                __releaseSave();                              /* v26: مفيش حالة بتفضل معلقة */
             }
         }
 
