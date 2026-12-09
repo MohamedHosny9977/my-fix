@@ -2697,9 +2697,10 @@ function createSyncEngine(cfg) {
             netEl.className = `font-mono text-base ${netRepair < 0 ? 'text-red-600' : 'text-amber-800'}`;
         }
 
-        async function pushLog(actionLabel, deviceData, deviceKey, extraNote = '') {
+        async function pushLog(actionLabel, deviceData, deviceKey, extraNote = '', logIdOverride = '') {
             const totals = calcDeviceTotals(deviceData);
-            const logId = Date.now() + '_' + Math.floor(Math.random() * 1000);
+            /* v27: مفتاح ثابت للتعديل عشان إعادة المحاولة ما تعملش حركة تانية */
+            const logId = logIdOverride || (Date.now() + '_' + Math.floor(Math.random() * 1000));
             const logData = {
                 id: logId,
                 deviceKey: deviceKey || '',
@@ -2806,7 +2807,10 @@ function createSyncEngine(cfg) {
                 };
                 upd.devHistory = pushDevHistory(dev, nextFixedState ? 'تم الإصلاح ✔️' : 'رجوع جاري العمل ⏳',
                     nextFixedState ? '' : 'الجهاز رجع جاري العمل');
-                await reclaimKeptParts(dev);   /* v17 */
+                if (!(await reclaimKeptParts(dev))) {   /* v17 + v27: مفيش تحديث لو شيل خصم القطع فشل */
+                    alert("⚠️ مش قادر أشيل خصم قطع الغيار المسجل قبل كده، فمفيش أي تغيير اتحصل.\nجرّب تاني بعد لحظة.");
+                    return;
+                }
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
 
@@ -2850,6 +2854,7 @@ function createSyncEngine(cfg) {
 
             const nowTs = Date.now();
 
+            let __devWritten = false;
             try {
                 const upd = {
                     status: 'rejected',
@@ -2863,11 +2868,15 @@ function createSyncEngine(cfg) {
                 upd.devHistory = pushDevHistory(dev, 'تم الرفض ❌',
                     `السبب: ${cleanReason}` + (__keptKey ? ` | قطع الغيار (${__t.partsTotal} ج) اتسابت مخصومة في الهوالك` : ''));
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                __devWritten = true;
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
 
                 await pushLog('تم الرفض ❌', dev, key, `سبب الرفض: ${cleanReason}`);
             } catch (err) {
-                alert("❌ تعذر تسجيل الرفض: " + err.message);
+                if (__keptKey && !__devWritten) {   /* v27: الرفض ما اتسجلش — نشيل مصروف القطع عشان ميتحسبش مرتين */
+                    try { await database.ref(`${LOGS_PATH}/${__keptKey}`).update({ deleted: true, archived: true, updatedAt: Date.now() }); try { renderExpenses(); } catch (e) {} } catch (e) {}
+                }
+                alert("❌ تعذر تسجيل الرفض: " + err.message + (__keptKey && !__devWritten ? "\n(مصروف قطع الغيار اللي اتسجل اتشال تاني — مفيش حاجة اتغيرت)" : ""));
             }
         }
 
@@ -3324,8 +3333,25 @@ function createSyncEngine(cfg) {
 
             {
                 let __write;
+                const __devRef = database.ref(`${DEVICES_PATH}/${__saveKey}`);
                 try {
-                    __write = database.ref(`${DEVICES_PATH}/${__saveKey}`).update(updates);
+                    if (typeof __devRef.transaction === 'function') {
+                        /* v27: الكتابة بتتطبق بس لو هي الأحدث — تعديل قديم وصل متأخر بيترفض بدل ما يمسح التعديل الأحدث */
+                        __write = new Promise(function (resolve, reject) {
+                            let __committed = false;
+                            try {
+                                __devRef.transaction(function (cur) {
+                                    if (cur && Number(cur.updatedAt || 0) > updatedAt) { __committed = false; return; }
+                                    __committed = true;
+                                    return Object.assign({}, cur || {}, updates);
+                                }, function (err) {
+                                    if (err) reject(err); else resolve(__committed);
+                                });
+                            } catch (e) { reject(e); }
+                        });
+                    } else {
+                        __write = __devRef.update(updates);
+                    }
                 } catch (err) {
                     alert("❌ تعذر حفظ التعديلات: " + (err && err.message ? err.message : err));
                     return;
@@ -3333,11 +3359,18 @@ function createSyncEngine(cfg) {
                 /* v25: الحفظ المحلي اتعمل — نقفل النافذة فورًا بدل ما نستنى السيرفر (كانت بتفضل فاتحة فيتكرر الحفظ) */
                 closeEditRepairedModal();
                 __releaseSave();
+                /* v27: الحركة تتكتب بعد ما نعرف نتيجة الكتابة، وبمفتاح ثابت — تعديل واحد = حركة واحدة */
+                const __logSig = __editLogSig({ ownerName, ownerPhone, deviceModel, issueDesc, receiveNotes, rejectReason, status: nextStatus, isFixed: nextIsFixed, totalAmount, partsTotal, netRepair, parts });
+                const __logKey = 'edit_' + __saveKey + '_' + __logSig;
+                const __devSettled = (await Promise.allSettled([__write]))[0];
+                const __refused = !!(__devSettled && __devSettled.status === 'fulfilled' && __devSettled.value === false);
                 let __logWrite = null;
-                try { __logWrite = pushLog('تعديل بيانات جهاز ✏️', updates, __saveKey, rejectReason ? `سبب الرفض: ${rejectReason}` : receiveNotes); }
-                catch (e) { __logWrite = Promise.reject(e); }
-                try { sbMirrorUpdate(`${DEVICES_PATH}/${__saveKey}`, updates); } catch (e) {}
-                const __res = await Promise.allSettled([__write, __logWrite]);
+                if (!__refused) {
+                    try { __logWrite = pushLog('تعديل بيانات جهاز ✏️', updates, __saveKey, rejectReason ? `سبب الرفض: ${rejectReason}` : receiveNotes, __logKey); }
+                    catch (e) { __logWrite = Promise.reject(e); }
+                    try { sbMirrorUpdate(`${DEVICES_PATH}/${__saveKey}`, updates); } catch (e) {}
+                }
+                const __res = [__devSettled].concat(await Promise.allSettled(__logWrite ? [__logWrite] : []));
                 const __bad = __res.filter(r => r && r.status === 'rejected')[0];
                 if (__bad) {
                     const __m = (__bad.reason && __bad.reason.message) ? __bad.reason.message : __bad.reason;
@@ -3372,6 +3405,7 @@ function createSyncEngine(cfg) {
                 if (choice !== 'ok') return;
             }
 
+            let __devWritten = false;
             try {
                 const nowTs = Date.now();
                 const upd = { deleted: true, deletedAt: nowTs, updatedAt: nowTs };
@@ -3380,10 +3414,14 @@ function createSyncEngine(cfg) {
                     __keptKey ? `قطع الغيار (${__t.partsTotal} ج) اتسابت مخصومة في الهوالك`
                         : (__t.partsTotal > 0 ? `قطع الغيار (${__t.partsTotal} ج) اتلغى حسابها` : ''));
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                __devWritten = true;
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
                 await pushLog('نقل لسلة المحذوفات 🗑️', dev, key);
             } catch (err) {
-                alert("❌ تعذر الحذف: " + err.message);
+                if (__keptKey && !__devWritten) {   /* v27: الجهاز ما اتحذفش — نشيل مصروف القطع عشان ميتحسبش مرتين */
+                    try { await database.ref(`${LOGS_PATH}/${__keptKey}`).update({ deleted: true, archived: true, updatedAt: Date.now() }); try { renderExpenses(); } catch (e) {} } catch (e) {}
+                }
+                alert("❌ تعذر الحذف: " + err.message + (__keptKey && !__devWritten ? "\n(مصروف قطع الغيار اللي اتسجل اتشال تاني — مفيش حاجة اتغيرت)" : ""));
             }
         }
 
@@ -3475,7 +3513,10 @@ function createSyncEngine(cfg) {
                 const upd = { deleted: false, deletedAt: null, updatedAt: nowTs };
                 const __stR = getDeviceState(dev);
                 if (dev.keptPartsExpenseKey && (__stR === 'pending' || __stR === 'fixed')) {   /* v17: القطع رجعت تتحسب مع الجهاز */
-                    await reclaimKeptParts(dev);
+                    if (!(await reclaimKeptParts(dev))) {   /* v27: مفيش استرجاع لو شيل المصروف فشل */
+                        alert("⚠️ مش قادر أشيل خصم قطع الغيار المسجل وقت الحذف، فالاسترجاع ما اتعملش.\nجرّب تاني بعد لحظة.");
+                        return;
+                    }
                     upd.keptPartsExpenseKey = null;
                 }
                 upd.devHistory = pushDevHistory(dev, 'استرجاع من سلة المحذوفات ♻️',
@@ -3768,6 +3809,16 @@ function createSyncEngine(cfg) {
             return arr;
         }
 
+        /* v27: بصمة ثابتة للتعديل (من غير الوقت) — نفس التعديل = نفس الحركة */
+        function __editLogSig(o) {
+            let h = 5381;
+            const s = [o.ownerName, o.ownerPhone, o.deviceModel, o.issueDesc, o.receiveNotes, o.rejectReason, o.status, o.isFixed ? 1 : 0,
+                Math.round((Number(o.totalAmount) || 0) * 100), Math.round((Number(o.partsTotal) || 0) * 100), Math.round((Number(o.netRepair) || 0) * 100),
+                JSON.stringify(o.parts || [])].join('|');
+            for (let i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; }
+            return (h >>> 0).toString(36);
+        }
+
         function __editDiffNote(oldDev, next) {
             if (!oldDev) return '';
             const out = [];
@@ -3882,7 +3933,10 @@ function createSyncEngine(cfg) {
             if (choice !== 'ok') return;
             const nowTs = Date.now();
             try {
-                await reclaimKeptParts(dev);
+                if (!(await reclaimKeptParts(dev))) {   /* v27 */
+                    alert("⚠️ مش قادر أشيل خصم قطع الغيار المسجل قبل كده، فرجوع الجهاز للعمل ما اتعملش.\nجرّب تاني بعد لحظة.");
+                    return;
+                }
                 const upd = {
                     settled: false, settledBatch: null, settledDate: null, settledTimestamp: null,
                     status: 'pending', isFixed: false, fixedTimestamp: null, rejectReason: '',
@@ -4015,14 +4069,16 @@ function createSyncEngine(cfg) {
 
         /* لو الجهاز رجع يتحسب بقطعه، نشيل مصروف القطع اللي اتسجل عشان ميتحسبش مرتين */
         async function reclaimKeptParts(dev) {
+            /* v27: بترجّع false لو الشيل فشل — عشان مفيش حساب يتضاعف في السكوت */
             try {
                 const k = dev && dev.keptPartsExpenseKey;
-                if (!k) return;
+                if (!k) return true;
                 const rec = expenseList().find(x => x._key === k);
-                if (!rec || rec.settled) return;
+                if (!rec || rec.settled) return true;
                 await database.ref(`${LOGS_PATH}/${k}`).update({ deleted: true, archived: true, updatedAt: Date.now() });
                 try { renderExpenses(); } catch (e) {}
-            } catch (e) {}
+                return true;
+            } catch (e) { return false; }
         }
 
         function renderSuspendedPanel() {
