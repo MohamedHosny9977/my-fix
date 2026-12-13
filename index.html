@@ -2543,6 +2543,184 @@ function createSyncEngine(cfg) {
                     out.push('<div><b>محفوظ على الجهاز:</b> ' + (r.fb ? 'أيوه' : 'لسه لأ') + (info.hasRec ? '' : ' — والسجل نفسه مش موجود على الجهاز دلوقتي') + '</div>');
                     return out.join('');
                 }
+                /* v29: الحالة الحقيقية لكل عملية — من الطابور الحالي نفسه + آخر محاولة مسجّلة.
+                   عرض بس: مفيش أي تغيير في اللي بيتكتب ولا امتى ولا ترتيبه. مفيش صفوف وهمية — كل سطر من سجل حقيقي. */
+                var openRows = {}, lastRowKey = [];
+                function __sbEsc(s) {
+                    var v = (s === null || s === undefined) ? '' : String(s);
+                    try { if (typeof escapeHtml === 'function') return escapeHtml(v); } catch (e) {}
+                    return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                }
+                function __sbKindOf(node, table) {
+                    var n = String(node || ''), t = String(table || '');
+                    if (n === 'repaired_devices' || t === 'repaired_devices') return 'device';
+                    if (n === 'repaired_logs' || t === 'repaired_logs') return 'log';
+                    return 'other';
+                }
+                /* السجل الحقيقي اللي على الجهاز بنفس المفتاح — الاسم والمبلغ بيتجيبوا منه، مش بيتولّدوا */
+                function __sbRecOf(node, key) {
+                    var k = String(key || '');
+                    var lists = [];
+                    try { if (typeof repairedDevices !== 'undefined' && repairedDevices) lists.push(repairedDevices); } catch (e) {}
+                    try { if (typeof repairedLogs !== 'undefined' && repairedLogs) lists.push(repairedLogs); } catch (e) {}
+                    try { if (typeof db !== 'undefined' && db) lists.push(db); } catch (e) {}
+                    for (var L = 0; L < lists.length; L++) {
+                        var list = lists[L];
+                        for (var i = 0; i < (list || []).length; i++) {
+                            var it = list[i];
+                            if (!it) continue;
+                            var kk = String(it._key || it._fbKey || it.id || '');
+                            if (kk && kk === k) return it;
+                        }
+                    }
+                    try {
+                        var cd = (SYNC && SYNC.cacheDump) ? SYNC.cacheDump(node) : [];
+                        for (var j = 0; j < cd.length; j++) { if (cd[j] && String(cd[j].key) === k && cd[j].data) return cd[j].data; }
+                    } catch (e) {}
+                    return null;
+                }
+                function __sbMoney(v) {
+                    var n = parseFloat(v) || 0;
+                    try { return n.toLocaleString('ar-EG') + ' ج'; } catch (e) { return String(n) + ' ج'; }
+                }
+                function __sbWhen(ts, full) {
+                    var t = Number(ts) || 0;
+                    if (!t) return '';
+                    try {
+                        if (full) return new Date(t).toLocaleString('ar-EG');
+                        return new Date(t).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+                    } catch (e) { return ''; }
+                }
+                function __sbNum(n) { try { return Number(n || 0).toLocaleString('ar-EG'); } catch (e) { return String(n); } }
+                function __sbCountWord(n) {
+                    if (n === 1) return 'عملية واحدة';
+                    if (n === 2) return 'عمليتين';
+                    if (n >= 3 && n <= 10) return __sbNum(n) + ' عمليات';
+                    return __sbNum(n) + ' عملية';
+                }
+                function __sbStateWord(s) { return (s === 'done') ? 'اترفعت ✓' : ((s === 'failed') ? 'فشلت ✗' : 'في الطابور ⏳'); }
+                function __sbStateColor(s) { return (s === 'done') ? '#059669' : ((s === 'failed') ? '#b91c1c' : '#b45309'); }
+                function __sbStateDot(s) { return (s === 'done') ? '#10b981' : ((s === 'failed') ? '#ef4444' : '#f59e0b'); }
+                function __sbDevWord(rec) {
+                    var s = ''; try { if (typeof getDeviceState === 'function') s = getDeviceState(rec); } catch (e) {}
+                    if (s === 'fixed') return 'تم الإصلاح';
+                    if (s === 'rejected') return 'مرفوض';
+                    if (s === 'settled') return 'مصفّى';
+                    if (s === 'returned') return 'مرتجع';
+                    if (s === 'pending') return 'جاري العمل';
+                    return '';
+                }
+                function __sbKindWord(r, rec) {
+                    var t = rec ? String(rec.type || '') : '';
+                    if (t === 'device') return 'جهاز';
+                    if (t === 'device_log') return 'حركة جهاز';
+                    if (t === 'expense') return 'مصروف';
+                    if (t === 'debt') return 'دين';
+                    if (t === 'pay') return 'دفعة';
+                    if (t === 'note') return 'ملاحظة';
+                    if (t === 'sn_record') return 'سيريال';
+                    if (r.kind === 'device') return 'جهاز';
+                    if (r.kind === 'log') return 'حركة';
+                    return 'سجل';
+                }
+                function __sbRowsData() {
+                    var st = null; try { st = SYNC.state(); } catch (e) {}
+                    var live = (st && st.outbox) ? st.outbox : [];
+                    var log = []; try { log = SYNC.opsLog() || []; } catch (e) {}
+                    var rows = [], used = {}, seen = {}, i, j;
+                    for (i = 0; i < live.length; i++) {
+                        var o = live[i] || {};
+                        var k = String(o.key || ''), opn = String(o.op || 'set'), nts = Number(o.ts || 0);
+                        var best = -1, bestT = -1;
+                        for (j = 0; j < log.length; j++) {
+                            if (used[j]) continue;
+                            var e = log[j] || {};
+                            if (String(e.key || '') !== k || String(e.op || 'set') !== opn) continue;
+                            var et = Number(e.t || 0);
+                            if (et < nts - 2000) continue;
+                            if (et > bestT) { bestT = et; best = j; }
+                        }
+                        var last = (best >= 0) ? log[best] : null;
+                        if (best >= 0) used[best] = 1;
+                        var node = String(o.node || '');
+                        var tbl = String((last && last.table) || node);
+                        var row = {
+                            id: k + '|' + opn, key: k, op: opn, node: node, table: tbl,
+                            kind: __sbKindOf(node, tbl),
+                            state: o.sb ? 'done' : (o.sbFailed ? 'failed' : 'queued'),
+                            t: last ? Number(last.t || 0) : nts,
+                            code: String(o.sbCode || (last && last.code) || ''),
+                            tries: Number(o.sbTries || (last && last.tries) || 0),
+                            fb: !!o.fb, live: true
+                        };
+                        rows.push(row); seen[row.id] = 1;
+                    }
+                    var byId = {};
+                    for (j = 0; j < log.length; j++) {
+                        if (used[j]) continue;
+                        var e2 = log[j] || {};
+                        var id2 = String(e2.key || '') + '|' + String(e2.op || 'set');
+                        var prev = byId[id2];
+                        if (!prev || Number(e2.t || 0) > Number(prev.t || 0)) byId[id2] = e2;
+                    }
+                    for (var id3 in byId) {
+                        if (!Object.prototype.hasOwnProperty.call(byId, id3)) continue;
+                        if (seen[id3]) continue;
+                        var e3 = byId[id3] || {};
+                        var node3 = String(e3.table || '');
+                        rows.push({
+                            id: id3, key: String(e3.key || ''), op: String(e3.op || 'set'), node: node3, table: node3,
+                            kind: __sbKindOf(node3, node3),
+                            state: (e3.res === 'ok') ? 'done' : ((e3.res === 'pending') ? 'queued' : 'failed'),
+                            t: Number(e3.t || 0), code: String(e3.code || ''), tries: Number(e3.tries || 0),
+                            fb: true, live: false
+                        });
+                    }
+                    rows.sort(function (a, b) { return Number(b.t || 0) - Number(a.t || 0); });
+                    return { rows: rows, signedOut: !!(st && st.sbSignedOut) };
+                }
+                function __sbRowInfo(r) {
+                    var rec = null; try { rec = __sbRecOf(r.node, r.key); } catch (e) {}
+                    var o = { name: '', device: '', money: '', opWord: '', note: '', parts: '', net: '', hasRec: !!rec, chip: 'سجل' };
+                    o.chip = __sbKindWord(r, rec);
+                    if (r.op === 'del') o.opWord = o.chip + ' · حذف';
+                    if (!rec) {
+                        o.name = (r.op === 'del') ? 'سجل محذوف' : 'سجل مش موجود على الجهاز';
+                        if (!o.opWord) o.opWord = o.chip;
+                        return o;
+                    }
+                    var t = String(rec.type || '');
+                    o.name = String(rec.customerName || rec.ownerName || rec.name || rec.clientName || '').trim();
+                    o.device = String(rec.deviceModel || rec.device || '').trim();
+                    var money = null;
+                    if (typeof rec.totalAmount !== 'undefined' || typeof rec.partsTotal !== 'undefined') {
+                        var tt = null; try { if (typeof calcDeviceTotals === 'function') tt = calcDeviceTotals(rec); } catch (e) {}
+                        if (tt) { money = tt.totalAmount; o.parts = __sbMoney(tt.partsTotal); o.net = __sbMoney(tt.netRepair); }
+                        else money = (typeof rec.totalAmount !== 'undefined') ? rec.totalAmount : rec.repairCost;
+                    } else if (typeof rec.amount !== 'undefined' && rec.amount !== null && rec.amount !== '') money = rec.amount;
+                    else if (typeof rec.cost !== 'undefined' && rec.cost !== null && rec.cost !== '') money = rec.cost;
+                    if (money !== null && money !== undefined && String(money) !== '') o.money = __sbMoney(money);
+                    var act = String(rec.action || rec.item || '').trim();
+                    var stWord = (o.chip === 'جهاز') ? __sbDevWord(rec) : '';
+                    o.opWord = o.chip + (stWord ? (' · ' + stWord) : '') + (act ? (' · ' + act) : '');
+                    if (r.op === 'del') o.opWord = o.chip + ' · حذف';
+                    o.note = String(rec.extraNote || rec.notes || rec.note || '').trim();
+                    return o;
+                }
+                function __sbRowDetails(r, info) {
+                    var out = [];
+                    var stateTxt = (r.state === 'done') ? 'اترفعت للسحابة ✓'
+                        : ((r.state === 'failed') ? ('فشلت — ' + __sbCodeText(r.code))
+                        : ((r.code === 'no_auth') ? 'في الطابور — مستنية الدخول بحساب النسخة الاحتياطية' : 'في الطابور — هتروح لوحدها أول ما الشبكة ترجع'));
+                    out.push('<div><b>العملية:</b> ' + __sbEsc(info.opWord) + '</div>');
+                    out.push('<div><b>الحالة:</b> ' + __sbEsc(stateTxt) + '</div>');
+                    out.push('<div><b>آخر محاولة:</b> ' + (r.t ? __sbEsc(__sbWhen(r.t, true)) : 'لسه ما حاولتش') + '</div>');
+                    if (r.tries) out.push('<div><b>عدد المحاولات:</b> ' + __sbEsc(__sbNum(r.tries)) + '</div>');
+                    if (info.money) out.push('<div><b>المبلغ:</b> ' + __sbEsc(info.money) + (info.parts ? (' · <b>القطع:</b> ' + __sbEsc(info.parts) + ' · <b>الصافي:</b> ' + __sbEsc(info.net)) : '') + '</div>');
+                    if (info.note) out.push('<div><b>ملاحظة:</b> ' + __sbEsc(info.note) + '</div>');
+                    out.push('<div><b>فايرباس:</b> ' + (r.live ? (r.fb ? 'وصل ✓' : 'لسه ما وصلش ⏳') : 'وصل ✓') + (info.hasRec ? '' : ' — والسجل نفسه مش موجود على الجهاز دلوقتي') + '</div>');
+                    return out.join('');
+                }
                 var opsHtml = function () {
                     var data = { rows: [] };
                     try { data = __sbRowsData(); } catch (e) {}
@@ -2567,6 +2745,7 @@ function createSyncEngine(cfg) {
                             + '<span style="width:8px;height:8px;border-radius:999px;background:' + __sbStateDot(r.state) + ';flex:0 0 auto"></span>'
                             + chip
                             + '<span style="flex:1 1 auto;display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline">' + bits.join(sep) + '</span>'
+                            + (r.live ? '<span style="font-size:10px;font-weight:800;color:' + (r.fb ? '#0f766e' : '#b45309') + ';white-space:nowrap">فايرباس ' + (r.fb ? '✓' : '⏳') + '</span>' : '')
                             + '<span style="font-size:11px;font-weight:900;color:' + col + ';white-space:nowrap">' + __sbStateWord(r.state) + '</span>'
                             + '<span style="font-size:10px;color:#94a3b8">' + (open ? '▲' : '▼') + '</span></div>';
                         var reason = (r.state === 'failed') ? '<div style="font-size:11px;color:#b91c1c;margin-top:3px;padding-right:14px">' + __sbEsc(__sbCodeText(r.code)) + '</div>' : '';
