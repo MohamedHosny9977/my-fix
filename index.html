@@ -199,7 +199,10 @@
                     <span class="bg-indigo-50 border border-indigo-200 px-4 py-2.5 rounded-xl text-indigo-800">خصم القطع: <span id="previewPartsSum" class="font-mono text-sm">0</span> ج.م</span>
                     <span class="bg-amber-50 border border-amber-200 px-4 py-2.5 rounded-xl text-amber-800 text-sm">صافي التكلفة: <span id="previewNetRepair" class="font-mono text-base">0</span> ج.م</span>
                 </div>
-                <button type="button" onclick="saveRepairedDevice()" class="w-full lg:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black px-8 py-3.5 rounded-2xl shadow-lg transition active:scale-95">💾 حفظ الجهاز في السجل</button>
+                <div class="w-full lg:w-auto flex flex-col gap-1.5">
+                    <button type="button" id="intakeSaveBtn" onclick="saveRepairedDevice()" class="w-full lg:w-auto bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 disabled:cursor-not-allowed text-white font-black px-8 py-3.5 rounded-2xl shadow-lg transition active:scale-95">💾 حفظ الجهاز في السجل</button>
+                    <div id="intakeSaveMsg" class="hidden text-center text-[11px] font-black px-2"></div>
+                </div>
             </div>
         </div>
 
@@ -926,11 +929,13 @@
             getCreds: function () { return { email: localStorage.getItem('repaired_email_save'), password: null }; },   /* v7: مفيش باسورد محفوظ */
             getRows: function (node) { return (node === DEVICES_PATH) ? repairedDevices : repairedLogs; },
             applyBulk: function (node, rows) {
-                var arr = rows.filter(function (r) { return r && !r.deleted; });
+                var arr = rows.filter(function (r) { return r && !r.deleted && __keyOk(r._key); });
                 if (node === DEVICES_PATH) repairedDevices = arr; else repairedLogs = arr;
                 try { persistAndRender(); } catch (e) {}
             },
             applyRecord: function (node, key, rec) {
+                /* v28: مفيش سجل بمفتاح فاضي/null يدخل القايمة — كان بيعمل سجل شبح بيتحسب في التصفية */
+                if (!__keyOk(key)) return;
                 var list = (node === DEVICES_PATH) ? repairedDevices : repairedLogs;
                 var i = list.findIndex(function (x) { return x && x._key === key; });
                 if (rec && rec.deleted) { if (i >= 0) list.splice(i, 1); }
@@ -1058,6 +1063,13 @@
         function fixPhone(ph) {
             ph = String(ph || '').trim();
             return (ph.length === 10 && (ph.startsWith('10') || ph.startsWith('11') || ph.startsWith('12') || ph.startsWith('15'))) ? '0' + ph : ph;
+        }
+
+        /* v28: مفتاح سجل سليم — بيمنع أي كتابة لمفتاح فاضي أو "null" (اللي كانت بتعمل سجل شبح في فايرباس) */
+        function __keyOk(k) {
+            if (k === null || k === undefined) return false;
+            var s = String(k).trim();
+            return !!s && s !== 'null' && s !== 'undefined' && s !== 'NaN';
         }
 
         function escapeHtml(str) {
@@ -1650,11 +1662,29 @@ function createSyncEngine(cfg) {
         if (retryTimer) return;
         retryTimer = setTimeout(function () { retryTimer = null; retryDelay = Math.min(retryDelay * 2, 120000); flush(); }, retryDelay);
     }
+    /* v28: الكتابة بترد بسرعة عشان الشاشة ما تتعلقش، لكن لو تأكيد السيرفر وصل بعد المهلة العملية بتتعلم "وصلت"
+       — قبل كده كانت تفضل مستنية وتتعاد بنسخة قديمة فتمسح تعديل أحدث اتعمل بعدها */
+    function __fbWrite(op) {
+        return new Promise(function (resolve) {
+            var settled = false;
+            function finish(v) { if (settled) return; settled = true; resolve(v); }
+            try {
+                var r = fbRef(op.node + '/' + op.key);
+                var p = (op.op === 'del') ? r.remove() : r.set(op.data);
+                if (!p || typeof p.then !== 'function') { op.fb = true; saveOut(op); return finish(true); }
+                p.then(function () {
+                    op.fb = true; saveOut(op);
+                    if (!settled) { finish(true); } else { try { refreshStatus(); } catch (e) {} }
+                }, function () { finish(false); });
+                setTimeout(function () { finish(false); }, 4000);
+            } catch (e) { finish(false); }
+        });
+    }
     async function pushOp(op) {
         /* v7: مفيش قراءة من الميرور قبل الكتابة. التكرار (duplicate) بيتم التعامل معاه كنجاح من رد الكتابة نفسه. */
         var tasks = [];
         if (!op.fb) {
-            tasks.push((op.op === 'del' ? fbRemove(op.node, op.key) : fbSet(op.node, op.key, op.data)).then(function (okFb) {
+            tasks.push(__fbWrite(op).then(function (okFb) {
                 if (okFb) { op.fb = true; saveOut(op); }
             }));
         }
@@ -2095,7 +2125,7 @@ function createSyncEngine(cfg) {
             try { trashedDevices = JSON.parse(localStorage.getItem(LOCAL_TRASH_KEY) || '[]') || []; } catch (e) { trashedDevices = []; }
             // استرجاع الكاش المحلي (اللي لسه ما اتزامنش) قبل ما نستنى فايرباس
             try {
-                (SYNC.cacheDump ? SYNC.cacheDump(DEVICES_PATH) : []).forEach(function (r) { if (r && r.data) { var c = Object.assign({}, r.data); delete c._key; c._key = r.key; repairedDevices.push(c); } });
+                (SYNC.cacheDump ? SYNC.cacheDump(DEVICES_PATH) : []).forEach(function (r) { if (r && r.data && __keyOk(r.key)) { var c = Object.assign({}, r.data); delete c._key; c._key = r.key; repairedDevices.push(c); } });
                 (SYNC.cacheDump ? SYNC.cacheDump(LOGS_PATH) : []).forEach(function (r) { if (r && r.data) { var c = Object.assign({}, r.data); delete c._key; c._key = r.key; repairedLogs.push(c); } });
                 persistAndRender();
             } catch (e) {}
@@ -2104,6 +2134,7 @@ function createSyncEngine(cfg) {
             devRef.on('child_added', (snap) => {
                 const item = snap.val();
                 if (!item) return;
+                if (!__keyOk(snap.key)) return;   /* v28: مفتاح شبح زي "null" ميدخلش القايمة */
                 item._key = snap.key;
                 if (item.deleted) {
                     if (!trashedDevices.some(d => d._key === snap.key)) trashedDevices.push(item);
@@ -2116,6 +2147,7 @@ function createSyncEngine(cfg) {
             devRef.on('child_changed', (snap) => {
                 const item = snap.val();
                 if (!item) return;
+                if (!__keyOk(snap.key)) return;   /* v28 */
                 item._key = snap.key;
                 if (item.deleted) {
                     repairedDevices = repairedDevices.filter(d => d._key !== snap.key);
@@ -2697,18 +2729,18 @@ function createSyncEngine(cfg) {
             netEl.className = `font-mono text-base ${netRepair < 0 ? 'text-red-600' : 'text-amber-800'}`;
         }
 
-        async function pushLog(actionLabel, deviceData, deviceKey, extraNote = '', logIdOverride = '') {
-            const totals = calcDeviceTotals(deviceData);
-            /* v27: مفتاح ثابت للتعديل عشان إعادة المحاولة ما تعملش حركة تانية */
-            const logId = logIdOverride || (Date.now() + '_' + Math.floor(Math.random() * 1000));
-            const logData = {
+        /* v28: شكل حركة السجل في مكان واحد — الاستلام بيستخدمه من غير ما يكتب السجل مرتين */
+        function __buildLogData(actionLabel, deviceData, deviceKey, extraNote, logId) {
+            const d = deviceData || {};
+            const totals = calcDeviceTotals(d);
+            return {
                 id: logId,
                 deviceKey: deviceKey || '',
                 action: actionLabel,
                 extraNote: extraNote || '',
-                ownerName: deviceData.ownerName || '',
-                ownerPhone: deviceData.ownerPhone || '',
-                deviceModel: deviceData.deviceModel || '',
+                ownerName: d.ownerName || '',
+                ownerPhone: d.ownerPhone || '',
+                deviceModel: d.deviceModel || '',
                 partsTotal: totals.partsTotal,
                 netRepair: totals.netRepair,
                 repairCost: totals.netRepair,
@@ -2716,9 +2748,79 @@ function createSyncEngine(cfg) {
                 date: new Date().toLocaleString('ar-EG'),
                 timestamp: Date.now()
             };
+        }
+
+        async function pushLog(actionLabel, deviceData, deviceKey, extraNote = '', logIdOverride = '') {
+            /* v27: مفتاح ثابت للتعديل عشان إعادة المحاولة ما تعملش حركة تانية */
+            const logId = logIdOverride || (Date.now() + '_' + Math.floor(Math.random() * 1000));
+            const logData = __buildLogData(actionLabel, deviceData, deviceKey, extraNote, logId);
             await database.ref(`${LOGS_PATH}/${logId}`).set(logData);
             sbMirrorSet(`${LOGS_PATH}/${logId}`, logData);
         }
+
+        /* ===== v28: الاستلام محلي الأول =====
+           السجل بيتحفظ على الجهاز وفي طابور المزامنة (IndexedDB) قبل أي محاولة للسحابة،
+           فضغطة واحدة = سجل واحد، ومفيش سجل يضيع لو النت قطع، والرسالة بتقول الحقيقة. */
+        var __intakeSaving = false;
+        var __intakeSeq = 0;
+
+        function __intakeMsg(text, kind) {
+            var el = document.getElementById('intakeSaveMsg');
+            if (!el) return;
+            if (!text) { el.classList.add('hidden'); el.innerText = ''; return; }
+            el.classList.remove('hidden');
+            el.innerText = text;
+            el.className = 'text-center text-[11px] font-black px-2 ' + (kind === 'ok' ? 'text-emerald-700' : (kind === 'warn' ? 'text-amber-700' : 'text-red-600'));
+        }
+
+        function __intakeBusy(on) {
+            var btn = document.getElementById('intakeSaveBtn');
+            if (!btn) return;
+            if (on) { btn.disabled = true; btn.innerText = '⏳ جاري الحفظ...'; }
+            else { btn.disabled = false; btn.innerText = '💾 حفظ الجهاز في السجل'; }
+        }
+
+        /* الكتابة المحلية: القايمة + الكاش + طابور المزامنة قبل السحابة. بترجع true لو السجل اتحفظ فعلًا عندك */
+        function __localWrite(node, key, data) {
+            try { SYNC.write(node, key, data); } catch (e) { return false; }
+            var list = (node === DEVICES_PATH) ? repairedDevices : repairedLogs;
+            for (var i = 0; i < list.length; i++) { if (list[i] && list[i]._key === key) return true; }
+            return false;
+        }
+
+        /* استنى تأكيد السحابة شوية من غير ما نعلّق الشاشة — بس للرسالة بس، السجل محفوظ أصلًا */
+        function __waitFbAck(keys, ms) {
+            return new Promise(function (resolve) {
+                var t0 = Date.now();
+                var tick = function () {
+                    var ops = [];
+                    try { ops = (SYNC.state() || {}).outbox || []; } catch (e) { ops = []; }
+                    var allDone = keys.every(function (k) {
+                        var found = null;
+                        for (var i = 0; i < ops.length; i++) { if (ops[i] && String(ops[i].key) === String(k)) { found = ops[i]; break; } }
+                        return !found || found.fb === true;   /* مفيش عملية = وصلت واتأكدت؛ أو اتأكدت فعلًا */
+                    });
+                    if (allDone) return resolve(true);
+                    if (Date.now() - t0 >= ms) return resolve(false);
+                    setTimeout(tick, 400);
+                };
+                tick();
+            });
+        }
+
+        function __clearIntakeForm() {
+            document.getElementById('rOwnerName').value = '';
+            document.getElementById('rOwnerPhone').value = '';
+            document.getElementById('rDeviceModel').value = '';
+            document.getElementById('rTotalPrice').value = '';
+            document.getElementById('rIssueDesc').value = '';
+            document.getElementById('rReceiveNotes').value = '';
+            document.getElementById('addPartsContainer').innerHTML = '';
+            addPartRow('add');
+            updateFormPreview();
+        }
+
+        var __lastIntakeSig = '', __lastIntakeAt = 0;
 
         async function saveRepairedDevice() {
             const ownerName = document.getElementById('rOwnerName').value.trim();
@@ -2730,12 +2832,19 @@ function createSyncEngine(cfg) {
             const parts = collectPartsFromContainer('addPartsContainer');
 
             if (!ownerName || !deviceModel || !issueDesc) {
+                /* v28: دوسة تانية على الزرار بعد ما الخانات اتفرغت = مفيش سجل تاني ومفيش إزعاج */
+                if (!ownerName && !deviceModel && !issueDesc && (Date.now() - __lastIntakeAt) < 4000) return;
                 alert("⚠️ يرجى إدخال اسم صاحب الجهاز ونوع الجهاز والعطل!");
                 if (!ownerName) document.getElementById('rOwnerName').focus();
                 else if (!deviceModel) document.getElementById('rDeviceModel').focus();
                 else if (!issueDesc) document.getElementById('rIssueDesc').focus();
                 return;
             }
+
+            /* v28: نفس البيانات في أقل من 4 ثواني = ضغطة مكررة، مش جهاز تاني */
+            const __sig = [ownerName, ownerPhone, deviceModel, issueDesc, totalAmount, receiveNotes].join('|');
+            if (__sig === __lastIntakeSig && (Date.now() - __lastIntakeAt) < 4000) return;
+            __lastIntakeSig = __sig; __lastIntakeAt = Date.now();
 
             const partsTotal = parts.reduce((sum, p) => sum + (parseFloat(p.price) || 0), 0);
             const netRepair = totalAmount - partsTotal;
@@ -2769,23 +2878,43 @@ function createSyncEngine(cfg) {
             record.devHistory = pushDevHistory({}, 'تسجيل الجهاز ⏳',
                 (receiveNotes ? receiveNotes + ' | ' : '') + `إجمالي ${totalAmount} ج | قطع ${partsTotal} ج`);
 
-            try {
-                await database.ref(`${DEVICES_PATH}/${newKey}`).set(record);
-                sbMirrorSet(`${DEVICES_PATH}/${newKey}`, record);
-                await pushLog('جاري العمل ⏳', record, newKey, receiveNotes);
+            const logId = Date.now() + '_' + Math.floor(Math.random() * 1000);
+            const logData = __buildLogData('جاري العمل ⏳', record, newKey, receiveNotes, logId);
+            const __seq = ++__intakeSeq;
 
-                document.getElementById('rOwnerName').value = '';
-                document.getElementById('rOwnerPhone').value = '';
-                document.getElementById('rDeviceModel').value = '';
-                document.getElementById('rTotalPrice').value = '';
-                document.getElementById('rIssueDesc').value = '';
-                document.getElementById('rReceiveNotes').value = '';
-                document.getElementById('addPartsContainer').innerHTML = '';
-                addPartRow('add');
-                updateFormPreview();
-            } catch (err) {
-                alert("❌ تعذر الحفظ أونلاين: " + err.message);
+            __intakeBusy(true);
+            __intakeMsg('');
+            let localDev = false;
+            try {
+                /* 1) محلي الأول: السجل والحركة بيتحفظوا عندك ويدخلوا طابور المزامنة */
+                localDev = __localWrite(DEVICES_PATH, newKey, record);
+                if (localDev) { try { __localWrite(LOGS_PATH, logId, logData); } catch (e) {} }
+            } finally {
+                __intakeBusy(false);            /* الزرار بيرجع على طول — مفيش انتظار للسحابة */
             }
+
+            if (!localDev) {
+                /* لو محرك المزامنة مش شغال لأي سبب: الكتابة المباشرة زي الأول */
+                try {
+                    await database.ref(`${DEVICES_PATH}/${newKey}`).set(record);
+                    await database.ref(`${LOGS_PATH}/${logId}`).set(logData);
+                    __clearIntakeForm();
+                    __intakeMsg('اتسجل أونلاين ✓', 'ok');
+                } catch (err) {
+                    alert("❌ تعذر الحفظ: " + (err && err.message ? err.message : err) + "\nمفيش حاجة اتسجلت — البيانات لسه في الخانات.");
+                    __intakeMsg('متسجلش — البيانات لسه في الخانات', 'bad');
+                }
+                return;
+            }
+
+            /* 2) السجل بقى محفوظ عندك فعلًا، فتفريغ الخانات آمن ومش بيعرّض حد لتكرار السجل */
+            __clearIntakeForm();
+
+            /* 3) الرسالة بتقول اللي حصل فعلًا */
+            const acked = await __waitFbAck([newKey], 8000);
+            if (__seq !== __intakeSeq) return;        /* بدأ تسجيل تاني — الرسالة دي مش بتاعته */
+            if (acked) __intakeMsg('اتسجل ✓ ' + ownerName + ' — ' + deviceModel, 'ok');
+            else __intakeMsg('اتسجل عندك ✓ وهيروح للسحابة أول ما النت يرجع ⏳', 'warn');
         }
 
         async function toggleDeviceFixed(key) {
@@ -2903,7 +3032,7 @@ function createSyncEngine(cfg) {
             const updates = {};
 
             targets.forEach(d => {
-                if (d._key) {
+                if (__keyOk(d._key)) {
                     updates[`${d._key}/settled`] = true;
                     updates[`${d._key}/settledDate`] = settledAtStr;
                     updates[`${d._key}/settledTimestamp`] = settledAtTs;
@@ -3248,7 +3377,7 @@ function createSyncEngine(cfg) {
         async function saveEditedRepairedDevice() {
             if (__editSaving) return;                 /* v25: أي ضغطة تانية أثناء الحفظ بتتجاهل */
             const __saveKey = editingDeviceKey;
-            if (!__saveKey) return;
+            if (!__keyOk(__saveKey)) return;
             const currentDev = repairedDevices.find(d => d && d._key === __saveKey);
             const ownerName = document.getElementById('editROwnerName').value.trim();
             const ownerPhone = fixPhone(document.getElementById('editROwnerPhone').value);
