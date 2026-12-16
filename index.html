@@ -760,6 +760,20 @@
         const SUPABASE_URL = 'https://flaextueojapxpyidzpt.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZsYWV4dHVlb2phcHhweWlkenB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDM4MjMsImV4cCI6MjExMTgxOTgyM30.HJ_Knv5191KnZQFPVcZKzcsVgShxmfr6sQlezWPEHFA';
         const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        try { window.__myfixVer = 'v35'; } catch (e) {}
+
+        /* v35: جلسة سوبابيز بترجع لوحدها مع فتح الصفحة.
+           - أول حاجة بنحاول نسترجع الجلسة المحفوظة في المتصفح.
+           - لو مفيش جلسة (جهاز جديد أو المتصفح مسح التخزين)، بنستخدم آخر كلمة سر نجحت على الجهاز ده.
+           كلمة السر بتتخزن على الجهاز نفسه بس (localStorage) ومش بتتبعت لأي حاجة غير سوبابيز وقت الدخول. */
+        const SB_PW_KEY = 'sb_pw_save_v1';
+        function sbPwGet() { try { return localStorage.getItem(SB_PW_KEY) || ''; } catch (e) { return ''; } }
+        function sbPwSet(pw) { try { if (pw) localStorage.setItem(SB_PW_KEY, String(pw)); } catch (e) {} }
+        function sbPwClear() { try { localStorage.removeItem(SB_PW_KEY); } catch (e) {} }
+        function sbEmailNow() {
+            try { if (auth && auth.currentUser && auth.currentUser.email) return auth.currentUser.email; } catch (e) {}
+            try { return localStorage.getItem('repaired_email_save') || ''; } catch (e) { return ''; }
+        }
 
         let firebaseConnected = false;
         let sbFallbackActive = false;
@@ -934,7 +948,8 @@
             nodes: [{ path: DEVICES_PATH, table: 'repaired_devices' }, { path: LOGS_PATH, table: 'repaired_logs' }],
             database: database,
             getRef: function (p) { return database.ref(p); },
-            getCreds: function () { return { email: localStorage.getItem('repaired_email_save'), password: null }; },   /* v7: مفيش باسورد محفوظ */
+            client: sb,   /* v35: عميل سوبابيز واحد للصفحة كلها بدل اتنين بيتخانقوا على نفس الجلسة */
+            getCreds: function () { return { email: sbEmailNow(), password: sbPwGet() }; },   /* v35: الباسورد المحفوظ على الجهاز */
             getRows: function (node) { return (node === DEVICES_PATH) ? repairedDevices : repairedLogs; },
             applyBulk: function (node, rows) {
                 var arr = rows.filter(function (r) { return r && !r.deleted; });
@@ -1485,6 +1500,7 @@ function createSyncEngine(cfg) {
     /* ---------------- Supabase ---------------- */
     function sbInit() {
         try {
+            if (cfg.client) { sb = cfg.client; return; }          /* v35: نفس عميل الصفحة */
             if (!window.supabase) { warn('supabase sdk missing'); return; }
             sb = supabase.createClient(cfg.url, cfg.anonKey);
         } catch (e) { warn('supabase init', e); }
@@ -1495,21 +1511,30 @@ function createSyncEngine(cfg) {
         if (!email || !password) return;
         memCreds = { email: email, password: password };
         sbReady = false;
-        try { sbSignIn(email, password); } catch (e) {}
+        try { sbSignIn(email, password, password === sbPwGet()); } catch (e) {}
     }
-    async function sbSignIn(email, password) {
-        /* v8: الصفحة بتدخل سوبابيز بنفس بريد وباسورد فايرباس اللي المستخدم كتبهم — الجلسة في الذاكرة ومحفوظة للمتصفح */
+    async function sbSignIn(email, password, fromStore) {
+        /* v35: الدخول بنفس بريد وباسورد التطبيق — الجلسة بتتحفظ في المتصفح وكلمة السر بتتحفظ على الجهاز */
         if (!sb || !email || !password) return false;
         try {
             var r = await sb.auth.signInWithPassword({ email: email, password: password });
             if (r && r.error) {
+                var eCode = String((r.error.code || r.error.status || 'auth'));
+                var eMsg = String(r.error.message || '');
+                if (fromStore && (eCode === 'invalid_credentials' || eCode === 'invalid_grant' || /invalid login credentials/i.test(eMsg))) {
+                    sbPwClear();   /* كلمة السر المحفوظة بقت غلط (اتغيرت) — بنشيلها ونسأل مرة واحدة بس */
+                }
                 sbSignedOut = true; sbReady = false;
-                lastSbError = __sbErrText({ code: (r.error.code || r.error.status || 'auth'), status: Number(r.error.status) || 0, message: r.error.message || '' });
+                lastSbError = __sbErrText({ code: eCode, status: Number(r.error.status) || 0, message: eMsg });
                 try { refreshStatus(); } catch (e) {}
                 return false;
             }
             sbSignedOut = false; sbReady = true;
+            lastSbError = null;
+            try { sbPwSet(password); } catch (e0) {}
+            try { memCreds = { email: email, password: password }; } catch (e1) {}
             try { refreshStatus(); } catch (e) {}
+            try { mirrorCheckSoon(1200); } catch (e2) {}   /* v35: اللمبة تتأكد على طول بعد الدخول */
             try { flush(); } catch (e) {}
             return true;
         } catch (e) {
@@ -1519,9 +1544,13 @@ function createSyncEngine(cfg) {
         }
     }
     async function sbAuth() {
+        /* v35: الترتيب: الجلسة المحفوظة في المتصفح → بيانات الدخول اللي في الذاكرة → كلمة السر المحفوظة على الجهاز */
         if (!sb) return false;
         try { var __s = await sb.auth.getSession(); if (__s && __s.data && __s.data.session) { sbReady = true; sbSignedOut = false; return true; } } catch (e) {}
-        if (memCreds) return await sbSignIn(memCreds.email, memCreds.password);
+        if (memCreds && memCreds.email && memCreds.password) return await sbSignIn(memCreds.email, memCreds.password);
+        var c = creds() || {};
+        var em = c.email || '', pw = c.password || '';
+        if (em && pw) return await sbSignIn(em, pw, true);
         sbSignedOut = true;
         return false;
     }
@@ -1577,6 +1606,7 @@ function createSyncEngine(cfg) {
             var res = await withTimeout(sb.auth.updateUser({ password: String(newPw) }), 15000);
             if (res === false) return { ok: false, text: 'مفيش رد من الشبكة — جرّب تاني' };
             if (res && res.error) return { ok: false, text: String(res.error.message || res.error.code || 'خطأ') };
+            try { sbPwSet(newPw); memCreds = { email: sbEmailNow(), password: String(newPw) }; } catch (e0) {}
             return { ok: true };
         } catch (e) { return { ok: false, text: String((e && e.message) || e).slice(0, 140) }; }
     }
@@ -2052,6 +2082,11 @@ function createSyncEngine(cfg) {
             __retryLegacyFailed();
             sbInit();
             await sbAuth();
+            /* v35: لو الجلسة لسه مش راجعة، بنحاول تاني بهدوء كل 3 دقايق وأول ما الشبكة ترجع */
+            try {
+                if (!sbReady) setInterval(function () { if (!sbReady) { try { sbAuth(); } catch (e) {} } }, 180000);
+                window.addEventListener('online', function () { if (!sbReady) { try { sbAuth(); } catch (e) {} } });
+            } catch (e) {}
             rawRef = cfg.database.ref.bind(cfg.database);
             hookDatabase(cfg.database);
             attachListeners();
@@ -2071,6 +2106,7 @@ function createSyncEngine(cfg) {
         provideCreds: provideCreds,
         signOut: async function () {
             try { if (sb) await sb.auth.signOut(); } catch (e) {}
+            try { sbPwClear(); } catch (e0) {}
             sbReady = false; memCreds = null;
             if (emergencyTimer) { clearInterval(emergencyTimer); emergencyTimer = null; }
             emergency = false;
@@ -2172,6 +2208,7 @@ function createSyncEngine(cfg) {
         function logoutUser() {
             localStorage.removeItem('repaired_email_save');
             localStorage.removeItem('repaired_pass_save');
+            try { sbPwClear(); } catch (e) {}
             try { SYNC.signOut(); } catch (e) {}
             auth.signOut().then(() => location.reload());
         }
@@ -2468,7 +2505,7 @@ function createSyncEngine(cfg) {
                 card.style.cssText = 'background:#fff;border-radius:16px;width:100%;max-width:840px;max-height:95vh;overflow:auto;padding:14px;box-shadow:0 18px 40px rgba(0,0,0,.35);-webkit-overflow-scrolling:touch';
                 card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:0;background:#fff;padding-bottom:8px;z-index:2"><b style="font-size:16px">النسخة الاحتياطية (سوبابيز)</b><button id="__spClose" style="border:0;background:#eef2f7;border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:900">إغلاق</button></div>'
                     + '<div id="__spStatus" style="font-size:13px;font-weight:900;background:#f1f5f9;border-radius:10px;padding:9px 10px;direction:rtl;text-align:right;line-height:1.7"></div>'
-                    + (needLogin ? '<div id="__spLoginBox" style="margin:10px 0;padding:10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px"><div style="font-size:13px;margin-bottom:8px">النسخة الاحتياطية محتاجة كلمة السر مرة واحدة على الجهاز ده (مش بتتخزن).</div><div style="display:flex;gap:6px"><input id="__spPw" type="password" placeholder="كلمة السر" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button id="__spLogin" style="border:0;background:#0ea5e9;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">دخول</button></div></div>' : '')
+                    + (needLogin ? '<div id="__spLoginBox" style="margin:10px 0;padding:10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px"><div style="font-size:13px;margin-bottom:8px">النسخة الاحتياطية محتاجة كلمة السر مرة واحدة على الجهاز ده — وبتتخزن على الجهاز عشان المزامنة ترجع لوحدها بعد كده.</div><div style="display:flex;gap:6px"><input id="__spPw" type="password" placeholder="كلمة السر" style="flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><button id="__spLogin" style="border:0;background:#0ea5e9;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">دخول</button></div></div>' : '')
                     + '<div style="margin-top:12px"><div style="font-size:13px;font-weight:900;margin-bottom:6px">آخر العمليات المرفوعة <span style="font-size:10px;color:#94a3b8;font-weight:700">— دوس على السطر للتفاصيل</span></div><div id="__spOps" style="border:1px solid #e2e8f0;border-radius:10px;max-height:40vh;overflow:auto"></div></div>'
                     + '<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;font-weight:900;color:#334155">لوج مختصر (من غير أسماء)</summary><textarea id="__spLog" readonly style="width:100%;height:150px;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;direction:ltr;white-space:pre-wrap;font-family:monospace"></textarea></details>'
                     + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center"><button id="__spRetry" style="border:0;background:#10b981;color:#fff;border-radius:8px;padding:9px 12px;cursor:pointer;font-weight:900">إعادة المحاولة</button><button id="__spCopy" style="border:0;background:#334155;color:#fff;border-radius:8px;padding:9px 12px;cursor:pointer;font-weight:900">نسخ اللوج</button><span id="__spMsg" style="font-size:12px;color:#0f766e;font-weight:900"></span></div>'
@@ -2727,6 +2764,8 @@ function createSyncEngine(cfg) {
                     try { syncRepaint(); } catch (e) {}
                 };
                 refresh();
+                /* v35: لو فيه كلمة سر محفوظة، بنحاول الدخول لوحدنا أول ما اللوحة تفتح */
+                try { var __st0 = SYNC.state(); if (__st0 && __st0.sbSignedOut && sbPwGet()) { SYNC.provideCreds(sbEmailNow(), sbPwGet()); } } catch (e) {}
                 /* v29: دوس على أي سطر يفتح تفاصيله */
                 try {
                     var __opsBox = document.getElementById('__spOps');
