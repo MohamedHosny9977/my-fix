@@ -4828,10 +4828,15 @@ function createSyncEngine(cfg) {
             if (!steps.length) return '';
             const last = steps.slice(-5);
             return `<div class="mt-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 selectable" dir="rtl">` +
-                last.map(s => `<div class="text-[10px] font-bold text-slate-600 leading-snug">${s.ic} ${escapeHtml(s.t)}${s.ts ? ' <span class="font-mono text-slate-400" dir="ltr">' + escapeHtml(fmtShort(s.ts)) + '</span>' : ''}</div>`).join('') +
+                last.map(s => `<span class="inline-block whitespace-nowrap text-[10px] font-bold text-slate-600 leading-snug ml-3">${s.ic} ${escapeHtml(s.t)}${s.ts ? ' <span class="font-mono text-slate-400" dir="ltr">' + escapeHtml(fmtShort(s.ts)) + '</span>' : ''}</span>`).join('') +
                 `</div>`;
         }
 
+        function __trailRow(dev) {
+            const t = __cardTrail(dev);
+            if (!t) return '';
+            return `<tr class="device-trail-row"><td colspan="7" class="px-4 pb-2.5 pt-0 text-right" onclick="event.stopPropagation()">${t}</td></tr>`;
+        }
         function buildDeviceRowHTML(dev, forceState = null) {
             const { partsTotal, netRepair, totalAmount } = calcDeviceTotals(dev);
             const partsHtml = (Array.isArray(dev.parts) && dev.parts.length > 0)
@@ -4949,7 +4954,6 @@ function createSyncEngine(cfg) {
                         ${rejectReasonTag}
                         ${suspendReasonTag}
                         ${returnNoteTag}
-                        ${__cardTrail(dev)}
                         ${__retRej ? `<div class="mt-1.5 text-[11px] font-bold text-red-800 bg-red-100/90 border border-red-200 px-2.5 py-1 rounded-lg selectable">↩️ مرتجع مرفوض (خارج حساب التصفية)${dev.returnNote ? ': ' + escapeHtml(dev.returnNote) : ''}</div>` : ''}
                     </td>
                     <td class="p-4 text-center font-mono font-black text-emerald-700 text-base ${__retRej ? 'line-through opacity-50' : ''}">
@@ -4974,6 +4978,7 @@ function createSyncEngine(cfg) {
                         </div>
                     </td>
                 </tr>
+                ${__trailRow(dev)}
             `;
         }
 
