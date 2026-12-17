@@ -4810,7 +4810,7 @@ function createSyncEngine(cfg) {
                     const l = __trailLabel(h.action);
                     if (!l) return;
                     let t = l.t;
-                    if (h.action.indexOf('تصفية') === 0) { const no = __batchNo(dev.settledBatch); if (no) t = 'اتصفى في دفعة ' + no; }
+                    if (h.action.indexOf('تصفية') === 0) { const no = __batchNo(dev.returnedFromBatch || dev.settledBatch); if (no) t = 'اتصفى في دفعة ' + no; }
                     steps.push({ ic: l.ic, t: t, ts: __tsNum(h.ts) || 0 });
                 });
             }
@@ -4818,7 +4818,7 @@ function createSyncEngine(cfg) {
                 const __reg = __tsNum(dev.timestamp);
                 if (__reg) steps.push({ ic: '📥', t: 'اتسجل', ts: __reg });
                 if (dev.settled) {
-                    const no = __batchNo(dev.settledBatch);
+                    const no = __batchNo(dev.returnedFromBatch || dev.settledBatch);
                     steps.push({ ic: '📦', t: no ? ('اتصفى في دفعة ' + no) : 'اتصفى', ts: __tsNum(dev.settledDate) || __tsNum(dev.settledTimestamp) || 0 });
                 }
                 if (__tsNum(dev.returnedTimestamp)) steps.push({ ic: '↩️', t: 'اترجع', ts: __tsNum(dev.returnedTimestamp) });
