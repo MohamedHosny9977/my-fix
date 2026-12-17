@@ -390,6 +390,7 @@
                             <div class="text-xs font-black text-slate-500">
                                 عدد المُصلَّح: <span id="fixedFooterCount" class="font-mono text-slate-800 text-sm">0</span>
                             </div>
+                            <div id="fixedFooterReturnsNote" class="w-full text-[10px] font-black text-rose-600 text-center sm:text-right"></div>
                         </div>
                     </div>
 
@@ -5390,7 +5391,15 @@ function createSyncEngine(cfg) {
             });
 
             const activeExpTotal = activeExpensesTotal();
-            fixedNetSum = fixedNetSum - activeExpTotal;
+            /* v40: نفس قاعدة الكارت الرئيسي — المرتجعات المعلقة بتتخصم هنا كمان */
+            fixedWorkSum = fixedWorkSum - returnedTotal;
+            fixedNetSum = fixedNetSum - returnedNet - activeExpTotal;
+            const fixedRetNoteEl = document.getElementById('fixedFooterReturnsNote');
+            if (fixedRetNoteEl) {
+                fixedRetNoteEl.innerText = returnedTotal > 0
+                    ? `بعد خصم مرتجعات معلقة ${returnedTotal.toLocaleString()} ج.م (${returnedCount} جهاز) — أول ما يتعلّم «تم الإصلاح» مبلغه يرجع للحساب`
+                    : '';
+            }
             const expFooterEl = document.getElementById('fixedFooterExpensesTotal');
             if (expFooterEl) expFooterEl.innerHTML = `${activeExpTotal.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
 
