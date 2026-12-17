@@ -127,8 +127,9 @@
                 </div>
                 <div onclick="openTotalsLedger('work')" title="اضغط تشوف كل اللي انضاف وكل اللي نزل في إجمالي الشغل"
                      class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center cursor-pointer select-none transition hover:border-emerald-400 hover:bg-slate-900 active:scale-[0.98]">
-                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الشغل</div>
+                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الشغل (بعد خصم المرتجعات المعلقة)</div>
                     <div id="totalRepairedAmount" class="text-lg font-black font-mono text-emerald-400">0 ج.م</div>
+                    <div id="workReturnsNote" class="text-[9px] text-slate-500 font-bold">مفيش مرتجعات مخصومة</div>
                     <div class="text-[9px] text-slate-500 font-bold">📋 الحركات</div>
                 </div>
                 <div onclick="openTotalsLedger('parts')" title="اضغط تشوف كل اللي انضاف وكل اللي نزل في إجمالي قطع الغيار"
@@ -2407,7 +2408,7 @@ function createSyncEngine(cfg) {
 
         /* ===== v4: بوابتان — تحميل أولى + لمبتان منفصلتان (فايرباس / سوبابيز). حالة عرض فقط، مسار البيانات كما هو ===== */
         var __dataLoaded = false, __loadGateTimer = null, __pendingNodes = 1;
-        function __v4TotalIds() { return ['totalMarket','totalSnCount','totalDevicesCount','totalRepairedAmount','totalPartsCostSummary','totalWastageSummary','totalNetProfitSummary','fixedFooterWorkTotal','fixedFooterPartsTotal','fixedFooterExpensesTotal','fixedFooterNetTotal','expensesGrandTotal','expensesActiveTotal']; }
+        function __v4TotalIds() { return ['totalMarket','totalSnCount','totalDevicesCount','totalRepairedAmount','totalPartsCostSummary','totalWastageSummary','totalNetProfitSummary','workReturnsNote','fixedFooterWorkTotal','fixedFooterPartsTotal','fixedFooterExpensesTotal','fixedFooterNetTotal','expensesGrandTotal','expensesActiveTotal']; }
         function __lampCss() { return 'display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.18);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:900;font-family:Tajawal,sans-serif;color:#fff;white-space:nowrap'; }
         function __lampDotCss() { return 'width:8px;height:8px;border-radius:50%;background:#64748b;display:inline-block;flex:0 0 auto'; }
         function __ensureLamps() {
@@ -5306,6 +5307,20 @@ function createSyncEngine(cfg) {
                 grandTotal += t.totalAmount;
             });
 
+            /* v38: المرتجعات بتتخصم من إجمالي الشغل ومن الصافي — حتى لو النتيجة بالسالب */
+            let returnedTotal = 0;
+            let returnedNet = 0;
+            let returnedCount = 0;
+            (repairedDevices || []).forEach(d => {
+                if (!isReturned(d)) return;
+                const t = calcDeviceTotals(d);
+                returnedTotal += t.totalAmount;
+                returnedNet += t.netRepair;
+                returnedCount++;
+            });
+            grandTotal = grandTotal - returnedTotal;
+            grandNetRepair = grandNetRepair - returnedNet;
+
             document.getElementById('totalDevicesCount').innerText = `${allPending.length} / ${allFixed.length}`;
             const headerPartExpenses = activePartExpensesTotal();
             const headerPartsTotal = grandPartsCost + headerPartExpenses;
@@ -5330,12 +5345,23 @@ function createSyncEngine(cfg) {
             const netExpEl = document.getElementById('netExpBreakdown');
             if (netExpEl) {
                 const __genExp = headerExpenses - headerPartExpenses;
-                netExpEl.innerText = headerExpenses > 0
+                const __expTxt = headerExpenses > 0
                     ? `مصروفات عامة: ${__genExp.toLocaleString()} · هوالك: ${headerPartExpenses.toLocaleString()}`
                     : 'مفيش مصروفات';
+                netExpEl.innerText = returnedTotal > 0 ? `${__expTxt} · مرتجعات: ${returnedTotal.toLocaleString()}` : __expTxt;
                 netExpEl.title = `الصافي = صافي الأجهزة ${grandNetRepair.toLocaleString()} − مصروفات ${headerExpenses.toLocaleString()}`;
             }
-            document.getElementById('totalRepairedAmount').innerText = grandTotal.toLocaleString() + " ج.م";
+            const workEl = document.getElementById('totalRepairedAmount');
+            if (workEl) {
+                workEl.innerText = grandTotal.toLocaleString() + " ج.م";
+                workEl.className = 'text-lg font-black font-mono ' + (grandTotal < 0 ? 'text-red-400' : 'text-emerald-400');
+                workEl.title = `شغل الأجهزة الحالية − مرتجعات ${returnedTotal.toLocaleString()} ج.م`;
+            }
+            const workNoteEl = document.getElementById('workReturnsNote');
+            if (workNoteEl) {
+                workNoteEl.innerText = returnedTotal > 0 ? `بعد خصم مرتجعات معلقة ${returnedTotal.toLocaleString()} (${returnedCount} جهاز)` : 'مفيش مرتجعات معلقة';
+                workNoteEl.title = returnedTotal > 0 ? `إجمالي الشغل بعد خصم ${returnedCount} جهاز مرتجع لسه ما اتعملهوش «تم الإصلاح» بإجمالي ${returnedTotal.toLocaleString()} ج.م — أول ما يتعلّم «تم الإصلاح» مبلغه يرجع للحساب` : 'مفيش أجهزة مرتجعة معلقة';
+            }
 
             document.getElementById('tabCountPending').innerText = allPending.length;
             document.getElementById('tabCountFixed').innerText = allFixed.length;
