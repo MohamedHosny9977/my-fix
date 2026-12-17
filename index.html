@@ -4567,32 +4567,87 @@ function createSyncEngine(cfg) {
             }
         }
 
-        /* تم الإصلاح من قائمة المرتجعات: حسابه يرجع لإجمالي تم الإصلاح */
-        async function repairReturnedDevice(key) {
+        /* v42: رفض جهاز مرتجع — يروح خانة المرفوض، وحسابه يفضل متخصم من إجمالي تم الإصلاح */
+        async function rejectReturnedDevice(key) {
             const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
             if (!dev || !isReturned(dev)) return;
+            const reason = prompt('اكتب سبب رفض الجهاز المرتجع (هيظهر جنب الجهاز):', dev.returnNote || '');
+            if (reason === null) return;
+            const cleanReason = reason.trim();
+            if (!cleanReason) { alert('⚠️ يرجى كتابة سبب الرفض!'); return; }
             const t = calcDeviceTotals(dev);
+            const fromBatch = (dev.returnedFromSettled === true) || !!dev.settledBatch;
             const choice = await showImpactModal({
-                title: '✔️ تم الإصلاح (جهاز مرتجع)',
-                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيرجع «تم الإصلاح» وحسابه (${t.totalAmount.toLocaleString()} ج) هيرجع لإجمالي تم الإصلاح، وقطع غياره (${t.partsTotal.toLocaleString()} ج) هترجع للحساب كمان.`,
-                batchId: dev.returnedFromSettled ? (dev.returnedFromBatch || 'batch_default') : null,
-                options: [{ id: 'ok', short: 'بعد الإصلاح', label: '✔️ تأكيد تم الإصلاح', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white', over: { [key]: { returned: false, settled: false, isFixed: true, status: 'fixed' } } }]
+                title: '❌ رفض جهاز مرتجع',
+                intro: `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيروح خانة «المرفوض»، وحسابه (${t.totalAmount.toLocaleString()} ج) هيفضل متخصم من إجمالي تم الإصلاح${fromBatch ? ' وهيرجع كمان يخرج من دفعة التصفية اللي كان فيها' : ''} — لأن فلوسه رجعت للعميل.`,
+                batchId: fromBatch ? (dev.returnedFromBatch || dev.settledBatch || 'batch_default') : null,
+                options: [{ id: 'ok', short: 'بعد الرفض', label: '❌ تأكيد الرفض', cls: 'bg-amber-600 hover:bg-amber-700 text-white', over: { [key]: { returned: false, returnedRejected: true, status: 'rejected', isFixed: false, settled: false } } }]
             });
             if (choice !== 'ok') return;
             const nowTs = Date.now();
             try {
                 const upd = {
-                    returned: false, returnNote: '', returnedTimestamp: null,
-                    settled: false, settledBatch: null, settledDate: null,
-                    status: 'fixed', isFixed: true, fixedTimestamp: nowTs, rejectReason: '',
+                    returned: false, returnedRejected: true,
+                    returnNote: cleanReason, returnedTimestamp: dev.returnedTimestamp || nowTs,
+                    status: 'rejected', isFixed: false, rejectReason: cleanReason,
+                    settled: false, settledBatch: null, settledDate: null, settledTimestamp: null,
                     onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,
                     updatedAt: nowTs
                 };
-                upd.devHistory = pushDevHistory(dev, 'تم الإصلاح ✔️', 'رجع من قائمة المرتجعات ودخل تم الإصلاح', 'in');
+                upd.devHistory = pushDevHistory(dev, 'رفض مرتجع ❌', 'السبب: ' + cleanReason + ' | الحساب فضل متخصم من تم الإصلاح', 'out');
                 await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
                 sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
-                await pushLog('تم الإصلاح ✔️ (من المرتجعات)', dev, key, 'الجهاز رجع تم الإصلاح');
-                setActiveSectionTab('fixed');
+                await pushLog('رفض مرتجع ❌', dev, key, 'سبب الرفض: ' + cleanReason + ' | الحساب فضل متخصم من تم الإصلاح');
+                setActiveSectionTab('rejected');
+            } catch (err) {
+                alert("❌ تعذر تسجيل الرفض: " + err.message);
+            }
+        }
+
+        /* v41: المرتجع اللي أصله من دفعة مصفاة يرجع لدفعته الأصلية — مش للحساب الحالي */
+        async function repairReturnedDevice(key) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev || !isReturned(dev)) return;
+            const t = calcDeviceTotals(dev);
+            const backToBatch = (dev.returnedFromSettled === true) || !!dev.settledBatch;
+            const backBatchId = dev.returnedFromBatch || dev.settledBatch || 'batch_default';
+            const intro = backToBatch
+                ? `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) أصله من دفعة مصفاة، فحسابه (${t.totalAmount.toLocaleString()} ج) هيرجع لدفعته الأصلية زي ما كان، ومش هيتحسب في إجمالي تم الإصلاح الحالي — يعني تأثيره على أرقام الصيانة الحالية صفر.`
+                : `الجهاز ${escapeHtml(dev.deviceModel || '')} (${escapeHtml(dev.ownerName || '')}) هيرجع «تم الإصلاح» وحسابه (${t.totalAmount.toLocaleString()} ج) هيرجع لإجمالي تم الإصلاح، وقطع غياره (${t.partsTotal.toLocaleString()} ج) هترجع للحساب كمان.`;
+            const choice = await showImpactModal({
+                title: backToBatch ? '✔️ تم الإصلاح (مرتجع أصله من تصفية)' : '✔️ تم الإصلاح (جهاز مرتجع)',
+                intro: intro,
+                batchId: backToBatch ? backBatchId : null,
+                options: [{ id: 'ok', short: backToBatch ? 'بعد الرجوع للدفعة' : 'بعد الإصلاح', label: '✔️ تأكيد تم الإصلاح', cls: 'bg-emerald-600 hover:bg-emerald-700 text-white', over: { [key]: backToBatch ? { returned: false, isFixed: true, status: 'fixed' } : { returned: false, settled: false, isFixed: true, status: 'fixed' } } }]
+            });
+            if (choice !== 'ok') return;
+            const nowTs = Date.now();
+            try {
+                let upd;
+                if (backToBatch) {
+                    /* يفضل مُصفّى في نفس الدفعة، وتاريخ التصفية الأصلي زي ما هو */
+                    upd = {
+                        returned: false, returnNote: '', returnedTimestamp: null,
+                        settled: true, settledBatch: backBatchId,
+                        status: 'fixed', isFixed: true, fixedTimestamp: nowTs, rejectReason: '',
+                        onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,
+                        updatedAt: nowTs
+                    };
+                    upd.devHistory = pushDevHistory(dev, 'تم الإصلاح ✔️', 'رجع لدفعته المصفاة الأصلية — مش محسوب في تم الإصلاح الحالي', null);
+                } else {
+                    upd = {
+                        returned: false, returnNote: '', returnedTimestamp: null,
+                        settled: false, settledBatch: null, settledDate: null,
+                        status: 'fixed', isFixed: true, fixedTimestamp: nowTs, rejectReason: '',
+                        onHold: false, suspendReason: '', suspendedAt: null, suspendPrevStatus: null,
+                        updatedAt: nowTs
+                    };
+                    upd.devHistory = pushDevHistory(dev, 'تم الإصلاح ✔️', 'رجع من قائمة المرتجعات ودخل تم الإصلاح', 'in');
+                }
+                await database.ref(`${DEVICES_PATH}/${key}`).update(upd);
+                sbMirrorUpdate(`${DEVICES_PATH}/${key}`, upd);
+                await pushLog(backToBatch ? 'تم الإصلاح ✔️ (رجع لدفعته المصفاة)' : 'تم الإصلاح ✔️ (من المرتجعات)', dev, key, backToBatch ? 'الجهاز رجع لدفعته المصفاة الأصلية — مفيش حساب في الصيانة الحالية' : 'الجهاز رجع تم الإصلاح');
+                setActiveSectionTab(backToBatch ? 'settled' : 'fixed');
             } catch (err) {
                 alert("❌ تعذر تحديث الحالة: " + err.message);
             }
@@ -4718,6 +4773,65 @@ function createSyncEngine(cfg) {
             }).join('');
         }
 
+        /* ===== v43: مسار الجهاز على الكارت — سطر لكل خطوة بتاريخها ===== */
+        let __batchIndexCache = null;
+        function __batchNo(batchId) {
+            if (!batchId || batchId === 'batch_default') return '';
+            if (!__batchIndexCache) {
+                const __src = (typeof repairedDevices !== 'undefined' && Array.isArray(repairedDevices)) ? repairedDevices : [];
+                const ids = Array.from(new Set(__src.filter(d => d && d.settled && d.settledBatch && !d.deleted).map(d => d.settledBatch)));
+                ids.sort((a, b) => (__tsNum(String(a).split('_')[1]) || 0) - (__tsNum(String(b).split('_')[1]) || 0));
+                __batchIndexCache = {};
+                ids.forEach((id, i) => { __batchIndexCache[id] = i + 1; });
+            }
+            const n = __batchIndexCache[batchId];
+            return n ? ('#' + n) : '';
+        }
+        function __trailLabel(action) {
+            const a = String(action || '');
+            if (a.indexOf('تسجيل مرتجع') === 0) return { ic: '↩️', t: 'اتسجل مرتجع' };
+            if (a.indexOf('تسجيل الجهاز') === 0) return { ic: '📥', t: 'اتسجل' };
+            if (a.indexOf('تصفية') === 0) return { ic: '📦', t: 'اتصفى' };
+            if (a.indexOf('رفض مرتجع') === 0) return { ic: '❌', t: 'اترفض' };
+            if (a.indexOf('تم الرفض') === 0) return { ic: '❌', t: 'اترفض' };
+            if (a.indexOf('إلغاء المرتجع') === 0) return { ic: '↩️', t: 'اتلغى المرتجع' };
+            if (a.indexOf('مرتجع') === 0) return { ic: '↩️', t: 'اترجع' };
+            if (a.indexOf('تم الإصلاح') === 0) return { ic: '✔️', t: 'اتصلح' };
+            if (a.indexOf('رجوع للعمل') === 0) return { ic: '🔧', t: 'رجع للعمل' };
+            if (a.indexOf('رجوع جاري') === 0) return { ic: '⏳', t: 'رجع جاري' };
+            return null;
+        }
+        function __cardTrail(dev) {
+            let steps = [];
+            const src = (Array.isArray(dev.devHistory) && dev.devHistory.length) ? dev.devHistory.slice() : [];
+            if (src.length) {
+                src.sort((a, b) => (__tsNum(a.ts) || 0) - (__tsNum(b.ts) || 0));
+                src.forEach(h => {
+                    const l = __trailLabel(h.action);
+                    if (!l) return;
+                    let t = l.t;
+                    if (h.action.indexOf('تصفية') === 0) { const no = __batchNo(dev.settledBatch); if (no) t = 'اتصفى في دفعة ' + no; }
+                    steps.push({ ic: l.ic, t: t, ts: __tsNum(h.ts) || 0 });
+                });
+            }
+            if (!steps.length) {
+                const __reg = __tsNum(dev.timestamp);
+                if (__reg) steps.push({ ic: '📥', t: 'اتسجل', ts: __reg });
+                if (dev.settled) {
+                    const no = __batchNo(dev.settledBatch);
+                    steps.push({ ic: '📦', t: no ? ('اتصفى في دفعة ' + no) : 'اتصفى', ts: __tsNum(dev.settledDate) || __tsNum(dev.settledTimestamp) || 0 });
+                }
+                if (__tsNum(dev.returnedTimestamp)) steps.push({ ic: '↩️', t: 'اترجع', ts: __tsNum(dev.returnedTimestamp) });
+                if (dev.returnedRejected) steps.push({ ic: '❌', t: 'اترفض', ts: 0 });
+                else if (dev.isFixed && __tsNum(dev.returnedTimestamp)) steps.push({ ic: '✔️', t: 'اتصلح', ts: __tsNum(dev.fixedTimestamp) || 0 });
+            }
+            if (!steps.length) return '';
+            const last = steps.slice(-5);
+            return `<div class="mt-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 selectable" dir="rtl">` +
+                last.map(s => `<div class="text-[10px] font-bold text-slate-600 leading-snug">${s.ic} ${escapeHtml(s.t)}${s.ts ? ' <span class="font-mono text-slate-400" dir="ltr">' + escapeHtml(fmtShort(s.ts)) + '</span>' : ''}</div>`).join('') +
+                `</div>`;
+        }
+
         function buildDeviceRowHTML(dev, forceState = null) {
             const { partsTotal, netRepair, totalAmount } = calcDeviceTotals(dev);
             const partsHtml = (Array.isArray(dev.parts) && dev.parts.length > 0)
@@ -4797,6 +4911,7 @@ function createSyncEngine(cfg) {
                 statusChip = `<span class="status-pill pill-rejected">↩️ مرتجع</span>`;
                 actionButtons = `
                     <button type="button" onclick="repairReturnedDevice('${safeKey}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">✔️ تم الإصلاح</button>
+                    <button type="button" onclick="rejectReturnedDevice('${safeKey}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-black transition shadow-sm">❌ رفض</button>
                     <button type="button" onclick="undoDeviceReturn('${safeKey}')" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-xl text-xs font-black transition">↩️ إلغاء المرتجع</button>
                 `;
             } else if (state === 'rejected') {
@@ -4834,6 +4949,7 @@ function createSyncEngine(cfg) {
                         ${rejectReasonTag}
                         ${suspendReasonTag}
                         ${returnNoteTag}
+                        ${__cardTrail(dev)}
                         ${__retRej ? `<div class="mt-1.5 text-[11px] font-bold text-red-800 bg-red-100/90 border border-red-200 px-2.5 py-1 rounded-lg selectable">↩️ مرتجع مرفوض (خارج حساب التصفية)${dev.returnNote ? ': ' + escapeHtml(dev.returnNote) : ''}</div>` : ''}
                     </td>
                     <td class="p-4 text-center font-mono font-black text-emerald-700 text-base ${__retRej ? 'line-through opacity-50' : ''}">
@@ -5201,6 +5317,7 @@ function createSyncEngine(cfg) {
         }
 
         function renderRepairedTable() {
+            __batchIndexCache = null;
             const pendingTbody = document.getElementById('pendingTableBody');
             const fixedTbody = document.getElementById('fixedTableBody');
             const rejectedTbody = document.getElementById('rejectedTableBody');
@@ -5313,7 +5430,8 @@ function createSyncEngine(cfg) {
             let returnedNet = 0;
             let returnedCount = 0;
             (repairedDevices || []).forEach(d => {
-                if (!isReturned(d)) return;
+                /* v42: المرتجع المعلق + المرتجع المرفوض (فلوس رجعت للعميل) */
+                if (!(isReturned(d) || (d && !d.deleted && d.returnedRejected === true))) return;
                 const t = calcDeviceTotals(d);
                 returnedTotal += t.totalAmount;
                 returnedNet += t.netRepair;
@@ -5360,7 +5478,7 @@ function createSyncEngine(cfg) {
             }
             const workNoteEl = document.getElementById('workReturnsNote');
             if (workNoteEl) {
-                workNoteEl.innerText = returnedTotal > 0 ? `بعد خصم مرتجعات معلقة ${returnedTotal.toLocaleString()} (${returnedCount} جهاز)` : 'مفيش مرتجعات معلقة';
+                workNoteEl.innerText = returnedTotal > 0 ? `بعد خصم مرتجعات معلقة/مرفوضة ${returnedTotal.toLocaleString()} (${returnedCount} جهاز)` : 'مفيش مرتجعات معلقة';
                 workNoteEl.title = returnedTotal > 0 ? `إجمالي الشغل بعد خصم ${returnedCount} جهاز مرتجع لسه ما اتعملهوش «تم الإصلاح» بإجمالي ${returnedTotal.toLocaleString()} ج.م — أول ما يتعلّم «تم الإصلاح» مبلغه يرجع للحساب` : 'مفيش أجهزة مرتجعة معلقة';
             }
 
@@ -5397,7 +5515,7 @@ function createSyncEngine(cfg) {
             const fixedRetNoteEl = document.getElementById('fixedFooterReturnsNote');
             if (fixedRetNoteEl) {
                 fixedRetNoteEl.innerText = returnedTotal > 0
-                    ? `بعد خصم مرتجعات معلقة ${returnedTotal.toLocaleString()} ج.م (${returnedCount} جهاز) — أول ما يتعلّم «تم الإصلاح» مبلغه يرجع للحساب`
+                    ? `بعد خصم مرتجعات معلقة/مرفوضة ${returnedTotal.toLocaleString()} ج.م (${returnedCount} جهاز) — أول ما يتعلّم «تم الإصلاح» مبلغه يرجع للحساب`
                     : '';
             }
             const expFooterEl = document.getElementById('fixedFooterExpensesTotal');
