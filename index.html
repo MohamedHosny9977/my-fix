@@ -137,10 +137,17 @@
                     <div id="totalPartsCostSummary" class="text-lg font-black font-mono text-indigo-400">0 ج.م</div>
                     <div class="text-[9px] text-slate-500 font-bold">📋 الحركات</div>
                 </div>
+                <div onclick="openTotalsLedger('parts')" title="تالف/هوالك — قطع اتسابت أو اتلفت، منفصلة عن قطع الغيار"
+                     class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center cursor-pointer select-none transition hover:border-violet-400 hover:bg-slate-900 active:scale-[0.98]">
+                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الهوالك</div>
+                    <div id="totalWastageSummary" class="text-lg font-black font-mono text-violet-400">0 ج.م</div>
+                    <div class="text-[9px] text-slate-500 font-bold">تالف/هوالك</div>
+                </div>
                 <div onclick="openTotalsLedger('net')" title="اضغط تشوف كل اللي انضاف وكل اللي نزل في الصافي"
                      class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center cursor-pointer select-none transition hover:border-amber-400 hover:bg-slate-900 active:scale-[0.98]">
-                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الصافي</div>
+                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الصافي (بعد المصروفات)</div>
                     <div id="totalNetProfitSummary" class="text-xl font-black font-mono text-amber-400">0 ج.م</div>
+                    <div id="netExpBreakdown" class="text-[9px] text-slate-500 font-bold">مصروفات: 0 ج.م</div>
                     <div class="text-[9px] text-slate-500 font-bold">📋 الحركات</div>
                 </div>
                 <button type="button" onclick="requestNotifyPermissionManual()" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2.5 rounded-2xl text-xs font-bold transition shadow-lg border-b-4 border-amber-700 active:border-b-0 active:translate-y-1">🔔 تفعيل الإشعارات</button>
@@ -332,7 +339,7 @@
                 </div>
 
                 <!-- قسم 2: تم الإصلاح + زر التصفية + فوتر الإجماليات -->
-                <div id="sectionFixedPanel" class="hidden bg-white rounded-[35px] shadow-sm border border-emerald-200 overflow-hidden">
+                <div id="sectionFixedPanel" class="hidden bg-white rounded-[35px] shadow-sm border border-emerald-200 overflow-visible">
                     <div class="p-5 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap justify-between items-center gap-3">
                         <div class="relative w-full sm:w-[24rem] flex items-center">
                             <input type="text" id="fixedSearchInput" oninput="renderRepairedTable()" placeholder="🔍 ابحث في تم الإصلاح..." class="w-full p-3.5 pl-10 border rounded-2xl outline-none shadow-sm font-bold text-sm bg-white selectable focus:ring-2 focus:ring-emerald-500">
@@ -350,25 +357,8 @@
                         </div>
                     </div>
 
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-right border-collapse">
-                            <thead>
-                                <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
-                                    <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
-                                    <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
-                                    <th class="p-4 text-center">تكلفة الصيانة</th>
-                                    <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
-                                    <th class="p-4 text-center">صافي التكلفة</th>
-                                    <th class="p-4 text-center">التاريخ والوقت</th>
-                                    <th class="p-4 text-center">إجراءات</th>
-                                </tr>
-                            </thead>
-                            <tbody id="fixedTableBody" class="divide-y divide-emerald-100"></tbody>
-                        </table>
-                    </div>
-
-                    <!-- فوتر إجمالي الحسابات أسفل قائمة الأجهزة التي تم إصلاحها -->
-                    <div class="p-5 bg-white border-t-2 border-emerald-100">
+                                        <!-- فوتر إجمالي الحسابات أسفل قائمة الأجهزة التي تم إصلاحها -->
+                    <div class="p-4 bg-white border-b-2 border-emerald-200 sticky top-0 z-30 shadow-md">
                         <div class="ledger-style-summary p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
                             <div class="flex flex-wrap items-center gap-6 sm:gap-10">
                                 <div>
@@ -401,6 +391,24 @@
                             </div>
                         </div>
                     </div>
+
+<div class="overflow-x-auto">
+                        <table class="w-full text-right border-collapse">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-xs uppercase font-black">
+                                    <th class="p-4 text-right">صاحب الجهاز والموبايل</th>
+                                    <th class="p-4 text-right">الجهاز والعطل والملاحظات</th>
+                                    <th class="p-4 text-center">تكلفة الصيانة</th>
+                                    <th class="p-4 text-right">القطع المستخدمة وأسعارها</th>
+                                    <th class="p-4 text-center">صافي التكلفة</th>
+                                    <th class="p-4 text-center">التاريخ والوقت</th>
+                                    <th class="p-4 text-center">إجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fixedTableBody" class="divide-y divide-emerald-100"></tbody>
+                        </table>
+                    </div>
+
                 </div>
 
                 <!-- v22: قسم المرتجعات -->
@@ -2399,7 +2407,7 @@ function createSyncEngine(cfg) {
 
         /* ===== v4: بوابتان — تحميل أولى + لمبتان منفصلتان (فايرباس / سوبابيز). حالة عرض فقط، مسار البيانات كما هو ===== */
         var __dataLoaded = false, __loadGateTimer = null, __pendingNodes = 1;
-        function __v4TotalIds() { return ['totalMarket','totalSnCount','totalDevicesCount','totalRepairedAmount','totalPartsCostSummary','totalNetProfitSummary','fixedFooterWorkTotal','fixedFooterPartsTotal','fixedFooterExpensesTotal','fixedFooterNetTotal','expensesGrandTotal','expensesActiveTotal']; }
+        function __v4TotalIds() { return ['totalMarket','totalSnCount','totalDevicesCount','totalRepairedAmount','totalPartsCostSummary','totalWastageSummary','totalNetProfitSummary','fixedFooterWorkTotal','fixedFooterPartsTotal','fixedFooterExpensesTotal','fixedFooterNetTotal','expensesGrandTotal','expensesActiveTotal']; }
         function __lampCss() { return 'display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.18);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:900;font-family:Tajawal,sans-serif;color:#fff;white-space:nowrap'; }
         function __lampDotCss() { return 'width:8px;height:8px;border-radius:50%;background:#64748b;display:inline-block;flex:0 0 auto'; }
         function __ensureLamps() {
@@ -3115,7 +3123,11 @@ function createSyncEngine(cfg) {
                 repairCost: totals.netRepair,
                 totalAmount: totals.totalAmount,
                 date: new Date().toLocaleString('ar-EG'),
-                timestamp: Date.now()
+                timestamp: Date.now(),
+                /* v35: دفعة التصفية بتسجل مصروفاتها وصافيها بعدها */
+                ...(d.expensesTotal !== undefined ? { expensesTotal: d.expensesTotal } : {}),
+                ...(d.netAfterExpenses !== undefined ? { netAfterExpenses: d.netAfterExpenses } : {}),
+                ...(d.batchId !== undefined ? { batchId: d.batchId } : {})
             };
         }
 
@@ -3426,7 +3438,7 @@ function createSyncEngine(cfg) {
             }
         }
 
-        async function createSettledBatchFromList(targets, batchTitlePrefix) {
+        async function createSettledBatchFromList(targets, batchTitlePrefix, opts) {
             if (!targets || targets.length === 0) return;
 
             let netSum = 0;
@@ -3439,7 +3451,16 @@ function createSyncEngine(cfg) {
                 workSum += t.totalAmount;
             });
 
-            if (!confirm(`تأكيد تصفية (${targets.length}) جهاز في مربع مستقل؟\nالإجمالي: ${workSum.toLocaleString()} ج.م\nقطع الغيار: ${partsSum.toLocaleString()} ج.م\nصافي الإجمالي بعد الخصم: ${netSum.toLocaleString()} ج.م`)) {
+            /* v35: المصروفات اللي هتتصفّى مع الدفعة تظهر في التأكيد وتتسجل في سجل الدفعة */
+            const __showExp = !!(opts && typeof opts.expTotal === 'number');
+            const __expTotal = __showExp ? (opts.expTotal || 0) : 0;
+            const __expParts = __showExp ? (opts.expParts || 0) : 0;
+            const __netAfterExp = netSum - __expTotal;
+            const __expLines = __showExp
+                ? `\nمصروفات هتتصفّى معاها: ${__expTotal.toLocaleString()} ج.م (عام ${(__expTotal - __expParts).toLocaleString()} · قطع/تالف ${__expParts.toLocaleString()})\nالصافي بعد المصروفات: ${__netAfterExp.toLocaleString()} ج.م`
+                : '';
+
+            if (!confirm(`تأكيد تصفية (${targets.length}) جهاز في مربع مستقل؟\nالإجمالي: ${workSum.toLocaleString()} ج.م\nقطع الغيار: ${partsSum.toLocaleString()} ج.م\nصافي الإجمالي بعد الخصم: ${netSum.toLocaleString()} ج.م` + __expLines)) {
                 return;
             }
 
@@ -3465,10 +3486,14 @@ function createSyncEngine(cfg) {
                 await pushLog(`${batchTitlePrefix} (${targets.length} جهاز) 📦`, {
                     ownerName: `تصفية مستقلة (${targets.length} جهاز)`,
                     ownerPhone: '',
-                    deviceModel: `إجمالي: ${workSum.toLocaleString()} ج | قطع: ${partsSum.toLocaleString()} ج | صافي: ${netSum.toLocaleString()} ج`,
+                    deviceModel: `إجمالي: ${workSum.toLocaleString()} ج | قطع: ${partsSum.toLocaleString()} ج | صافي: ${netSum.toLocaleString()} ج`
+                        + (__showExp ? ` | مصروفات: ${__expTotal.toLocaleString()} ج | صافي بعد المصروفات: ${__netAfterExp.toLocaleString()} ج` : ''),
                     parts: [],
                     repairCost: netSum,
-                    totalAmount: workSum
+                    totalAmount: workSum,
+                    expensesTotal: __showExp ? __expTotal : undefined,
+                    netAfterExpenses: __showExp ? __netAfterExp : undefined,
+                    batchId: settledBatchId
                 }, '');
                 setActiveSectionTab('settled');
                 return settledBatchId;
@@ -3484,7 +3509,7 @@ function createSyncEngine(cfg) {
                 alert("لا توجد أجهزة بحالة «تم الإصلاح» لتصفيتها حالياً.");
                 return;
             }
-            const batchId = await createSettledBatchFromList(fixedTargets, 'تصفية المُصلَّح');
+            const batchId = await createSettledBatchFromList(fixedTargets, 'تصفية المُصلَّح', { expTotal: activeExpensesTotal(), expParts: activePartExpensesTotal() });
             if (batchId) await settleActiveExpenses(batchId);
         }
 
@@ -5285,8 +5310,14 @@ function createSyncEngine(cfg) {
             const headerPartExpenses = activePartExpensesTotal();
             const headerPartsTotal = grandPartsCost + headerPartExpenses;
             const partsEl = document.getElementById('totalPartsCostSummary');
-            partsEl.innerText = headerPartsTotal.toLocaleString() + " ج.م";
-            partsEl.title = `قطع الأجهزة ${grandPartsCost.toLocaleString()} + تالف/هوالك ${headerPartExpenses.toLocaleString()}`;
+            /* v37: قطع الغيار = قطع الأجهزة بس — الهوالك بقى ليها كارت لوحدها */
+            partsEl.innerText = grandPartsCost.toLocaleString() + " ج.م";
+            partsEl.title = `قطع الأجهزة فقط ${grandPartsCost.toLocaleString()} — الهوالك ${headerPartExpenses.toLocaleString()} في كارت لوحدها`;
+            const wastEl = document.getElementById('totalWastageSummary');
+            if (wastEl) {
+                wastEl.innerText = headerPartExpenses.toLocaleString() + " ج.م";
+                wastEl.title = `تالف/هوالك ${headerPartExpenses.toLocaleString()} ج.م — بتتخصم في الصافي`;
+            }
             const headerExpenses = activeExpensesTotal();
             const grandNetAfterExpenses = grandNetRepair - headerExpenses;
             const headerNetEl = document.getElementById('totalNetProfitSummary');
@@ -5294,6 +5325,15 @@ function createSyncEngine(cfg) {
                 headerNetEl.innerText = grandNetAfterExpenses.toLocaleString() + " ج.م";
                 headerNetEl.className = 'text-xl font-black font-mono ' + (grandNetAfterExpenses < 0 ? 'text-red-400' : 'text-amber-400');
                 headerNetEl.title = `صافي الأجهزة ${grandNetRepair.toLocaleString()} - هوالك ومصروفات ${headerExpenses.toLocaleString()}`;
+            }
+            /* v35: تفصيل المصروفات ظاهر جنب الصافي — عام وقطع/تالف */
+            const netExpEl = document.getElementById('netExpBreakdown');
+            if (netExpEl) {
+                const __genExp = headerExpenses - headerPartExpenses;
+                netExpEl.innerText = headerExpenses > 0
+                    ? `مصروفات عامة: ${__genExp.toLocaleString()} · هوالك: ${headerPartExpenses.toLocaleString()}`
+                    : 'مفيش مصروفات';
+                netExpEl.title = `الصافي = صافي الأجهزة ${grandNetRepair.toLocaleString()} − مصروفات ${headerExpenses.toLocaleString()}`;
             }
             document.getElementById('totalRepairedAmount').innerText = grandTotal.toLocaleString() + " ج.م";
 
