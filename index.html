@@ -5670,7 +5670,7 @@ function createSyncEngine(cfg) {
                                         <span class="font-mono font-black text-rose-900 text-xs whitespace-nowrap">- ${(parseFloat(l.cost) || 0).toLocaleString()} ج</span>
                                     </div>`).join('')}</div>` : `<div class="text-xs font-bold text-slate-400 py-1">مفيش هوالك اتخصمت مع التصفية دي</div>`}
                                     ${bExp > 0 ? `<div class="mt-3 pt-3 border-t-2 border-dashed border-rose-200 flex flex-wrap justify-between items-center gap-2">
-                                        <span class="text-xs font-black text-slate-600">صافي التصفية بعد خصم الهوالك</span>
+                                        <span class="text-xs font-black text-slate-600">صافي التصفية بعد القطع والهوالك</span>
                                         <span class="font-mono font-black text-rose-700 text-xl">${bNetAfterExp.toLocaleString()} <span class="text-xs font-bold">ج.م</span></span>
                                     </div>` : ''}
                                 </div>
@@ -5724,10 +5724,17 @@ function createSyncEngine(cfg) {
                                         </div>
                                     </div>
 
+                                    ${bExp > 0 ? `<div>
+                                        <p class="text-xs text-rose-600 font-black mb-1">هوالك مخصومة</p>
+                                        <div class="text-2xl sm:text-3xl font-black font-mono text-rose-600 leading-none">
+                                            -${bExp.toLocaleString()} <span class="text-sm font-bold">ج.م</span>
+                                        </div>
+                                    </div>` : ''}
+
                                     <div>
-                                        <p class="text-xs text-slate-500 font-black mb-1">صافي الإجمالي بعد الخصم</p>
-                                        <div class="text-3xl sm:text-4xl font-black font-mono ${bNet < 0 ? 'text-red-600' : 'text-amber-700'} leading-none">
-                                            ${bNet.toLocaleString()} <span class="text-base font-bold">ج.م</span>
+                                        <p class="text-xs text-slate-500 font-black mb-1">${bExp > 0 ? 'الصافي بعد القطع والهوالك' : 'صافي الإجمالي بعد الخصم'}</p>
+                                        <div class="text-3xl sm:text-4xl font-black font-mono ${bNetAfterExp < 0 ? 'text-red-600' : 'text-amber-700'} leading-none">
+                                            ${bNetAfterExp.toLocaleString()} <span class="text-base font-bold">ج.م</span>
                                         </div>
                                     </div>
                                 </div>
