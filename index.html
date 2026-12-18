@@ -4791,6 +4791,7 @@ function createSyncEngine(cfg) {
             const a = String(action || '');
             if (a.indexOf('تسجيل مرتجع') === 0) return { ic: '↩️', t: 'اتسجل مرتجع' };
             if (a.indexOf('تسجيل الجهاز') === 0) return { ic: '📥', t: 'اتسجل' };
+            if (a.indexOf('رجوع لدفعته') === 0) return { ic: '📦', t: 'رجع لدفعته الأصلية' };
             if (a.indexOf('تصفية') === 0) return { ic: '📦', t: 'اتصفى' };
             if (a.indexOf('رفض مرتجع') === 0) return { ic: '❌', t: 'اترفض' };
             if (a.indexOf('تم الرفض') === 0) return { ic: '❌', t: 'اترفض' };
