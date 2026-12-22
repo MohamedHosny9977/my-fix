@@ -770,7 +770,7 @@
         const SUPABASE_URL = 'https://flaextueojapxpyidzpt.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZsYWV4dHVlb2phcHhweWlkenB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDM4MjMsImV4cCI6MjExMTgxOTgyM30.HJ_Knv5191KnZQFPVcZKzcsVgShxmfr6sQlezWPEHFA';
         const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        try { window.__myfixVer = 'v35'; } catch (e) {}
+        try { window.__myfixVer = 'v36'; } catch (e) {}
 
         /* v35: جلسة سوبابيز بترجع لوحدها مع فتح الصفحة.
            - أول حاجة بنحاول نسترجع الجلسة المحفوظة في المتصفح.
@@ -3384,6 +3384,26 @@ function createSyncEngine(cfg) {
             }
         }
 
+        /* ===== v36: علامة «الزبون دفع» — تذكير بصري بس على أجهزة «تم الإصلاح» =====
+           الحقل الجديد paid فقط. مفيش أي تغيير في الأسعار أو الإجماليات أو التصفية،
+           و updatedAt مش بيتلمس عشان الكارت مايتحركش من مكانه في الترتيب. */
+        async function toggleDevicePaid(key, el) {
+            const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
+            if (!dev) return;
+            const prev = (dev.paid === true);
+            const next = el ? !!el.checked : !prev;
+            if (next === prev) return;
+            dev.paid = next;                       /* تحديث فوري على الشاشة */
+            try { persistAndRender(); } catch (e) {}
+            try {
+                await database.ref(`${DEVICES_PATH}/${key}`).update({ paid: next });
+            } catch (err) {
+                dev.paid = prev;                   /* رجوع للحالة القديمة لو الحفظ فشل */
+                try { persistAndRender(); } catch (e) {}
+                alert("⚠️ علامة «الزبون دفع» مش اتحفظت: " + (err && err.message ? err.message : err) + "\nجرّب تاني بعد لحظة.");
+            }
+        }
+
         async function rejectRepairedDevice(key) {
             const dev = repairedDevices.find(d => d && d._key === key && !d.deleted);
             if (!dev) return;
@@ -4939,6 +4959,16 @@ function createSyncEngine(cfg) {
                 `;
             }
 
+            /* v36: علامة «الزبون دفع» — تذكير بصري بس، مفيش أي لمسة على أي حساب أو إجمالي */
+            const __paid = (dev.paid === true);
+            const paidToggleHtml = (state === 'fixed') ? `
+                <div class="mt-2 flex justify-center">
+                    <label onclick="event.stopPropagation()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border cursor-pointer select-none transition ${__paid ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-emerald-50 hover:border-emerald-200'}">
+                        <input type="checkbox" ${__paid ? 'checked' : ''} onchange="toggleDevicePaid('${safeKey}', this)" class="w-3.5 h-3.5 accent-emerald-600 cursor-pointer">
+                        <span class="text-[11px] font-black">الزبون دفع</span>
+                    </label>
+                </div>` : '';
+
             return `
                 <tr onclick="openRepairedDetailsModal('${safeKey}')" class="device-row-card ${rowStyleCls} transition align-top">
                     <td class="p-4 text-right">
@@ -4977,6 +5007,7 @@ function createSyncEngine(cfg) {
                             <button type="button" onclick="openEditRepairedModal('${safeKey}')" class="bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 px-3 py-1.5 rounded-xl text-xs font-bold transition">✏️ تعديل</button>
                             <button type="button" onclick="deleteRepairedDevice('${safeKey}')" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 px-3 py-1.5 rounded-xl text-xs font-bold transition">🗑️ حذف</button>
                         </div>
+                        ${paidToggleHtml}
                     </td>
                 </tr>
                 ${__trailRow(dev)}
