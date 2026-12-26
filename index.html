@@ -56,6 +56,11 @@
         .pill-settled { background-color: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
         /* v16: حالة التعليق */
         .pill-suspended { background-color: #ede9fe; color: #5b21b6; border: 1px solid #ddd6fe; }
+        /* v48: علامة «الزبون دفع» داخل التصفية */
+        .pill-paid { background-color: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
+        .pill-unpaid { background-color: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
+        .row-settled.is-paid { background-color: #f0fdf4; }
+        .row-settled.is-paid:hover { background-color: #dcfce7; }
         .row-suspended { background-color: #f5f3ff; border-right: 6px solid #8b5cf6; }
         .row-suspended:hover { background-color: #ede9fe; }
         /* v16: قائمة المعلقة تتفتح وتتقفل (الافتراضي مفتوحة لو فيه أجهزة معلقة) */
@@ -4913,7 +4918,7 @@ function createSyncEngine(cfg) {
 
             const __retRej = (state === 'settled' && !!dev.returnedRejected);
             if (state === 'settled') {
-                rowStyleCls = 'row-settled';
+                rowStyleCls = 'row-settled' + (dev.paid === true ? ' is-paid' : '');   /* v48: الصف اللي عليه علامة دفع لونه أخضر خفيف */
                 if (__retRej) {
                     statusChip = `<span class="status-pill pill-rejected">↩️ مرتجع مرفوض</span>`;
                 } else if (dev.rejectReason) {
@@ -4961,9 +4966,16 @@ function createSyncEngine(cfg) {
 
             /* v36: علامة «الزبون دفع» — تذكير بصري بس، مفيش أي لمسة على أي حساب أو إجمالي */
             const __paid = (dev.paid === true);
-            const paidToggleHtml = (state === 'fixed') ? `
+            /* v48: علامة «الزبون دفع» تفضل ظاهرة في التصفية كمان — إلا المرتجع المرفوض لأنه خارج حساب التصفية */
+            const __paidShown = (state === 'fixed') || (state === 'settled' && !__retRej);
+            /* v48: شيب واضح جنب حالة الجهاز في التصفية — دفع ولا لسه */
+            const payChip = (state === 'settled' && !__retRej)
+                ? (__paid ? ` <span class="status-pill pill-paid">✅ الزبون دفع</span>`
+                          : ` <span class="status-pill pill-unpaid">💰 لسه متدفعش</span>`)
+                : '';
+            const paidToggleHtml = __paidShown ? `
                 <div class="mt-2 flex justify-center">
-                    <label onclick="event.stopPropagation()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border cursor-pointer select-none transition ${__paid ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-emerald-50 hover:border-emerald-200'}">
+                    <label onclick="event.stopPropagation()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border cursor-pointer select-none transition ${__paid ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : ((state === 'settled') ? 'bg-amber-50 border-amber-400 text-amber-900 hover:bg-emerald-50 hover:border-emerald-300' : 'bg-white border-slate-300 text-slate-600 hover:bg-emerald-50 hover:border-emerald-200')}">
                         <input type="checkbox" ${__paid ? 'checked' : ''} onchange="toggleDevicePaid('${safeKey}', this)" class="w-3.5 h-3.5 accent-emerald-600 cursor-pointer">
                         <span class="text-[11px] font-black">الزبون دفع</span>
                     </label>
@@ -4974,7 +4986,7 @@ function createSyncEngine(cfg) {
                     <td class="p-4 text-right">
                         <div class="flex flex-wrap items-center gap-1.5 mb-1">
                             <span class="font-black text-slate-800 text-sm selectable underline decoration-slate-300">${escapeHtml(dev.ownerName)}</span>
-                            ${statusChip}${__heldChip}
+                            ${statusChip}${payChip}${__heldChip}
                         </div>
                         <div class="text-xs text-slate-500 font-mono selectable" dir="ltr">${escapeHtml(dev.ownerPhone || 'بدون رقم')}</div>
                     </td>
@@ -5641,7 +5653,14 @@ function createSyncEngine(cfg) {
                 }))
                 .filter(batch => !qSettled || batch.items.length > 0);
 
-            document.getElementById('settledBatchesSummaryBadge').innerText = `عدد التصفيات: ${filteredBatches.length}`;
+            /* v48: كام جهاز في التصفيات المعروضة لسه من غير علامة «الزبون دفع» — بصري بس */
+            let __paidTotal = 0, __paidMarked = 0;
+            filteredBatches.forEach(b => b.items.forEach(d => {
+                if (d && d.returnedRejected) return;
+                __paidTotal++;
+                if (d && d.paid === true) __paidMarked++;
+            }));
+            document.getElementById('settledBatchesSummaryBadge').innerText = `عدد التصفيات: ${filteredBatches.length}` + (__paidTotal ? ` · دفعوا: ${__paidMarked} من ${__paidTotal}` : '');
 
             if (filteredBatches.length === 0) {
                 batchesContainer.innerHTML = `
@@ -5668,8 +5687,10 @@ function createSyncEngine(cfg) {
 
                 let bReturned = 0;
                 let bHeld = 0;
+                let bPaid = 0;                                        /* v48: عدّاد علامة «الزبون دفع» — بصري بس */
                 batch.items.forEach(d => {
                     if (d.returnedRejected) { bReturned++; return; }   /* v18: المرتجع المرفوض خارج الحساب */
+                    if (d.paid === true) bPaid++;                      /* v48 */
                     if (isHeld(d)) bHeld++;                            /* v23: المعلق محسوب في تصفيته زي ما هو */
                     const t = calcDeviceTotals(d);
                     bNet += t.netRepair;
@@ -5772,6 +5793,7 @@ function createSyncEngine(cfg) {
 
                                 <div class="text-xs font-black text-slate-500">
                                     عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>${bReturned ? ` <span class="text-red-700">| منها ${bReturned} مرتجع مرفوض (خارج الحساب)</span>` : ''}${bHeld ? ` <span class="text-violet-700">| منها ${bHeld} معلق (محتسب زي ما هو)</span>` : ''}
+                                    ${(batch.items.length - bReturned) > 0 ? `<div class="mt-1">الزبون دفع: <span class="font-mono ${bPaid > 0 ? 'text-emerald-700' : 'text-slate-500'}">${bPaid}</span> من <span class="font-mono text-slate-800">${batch.items.length - bReturned}</span></div>` : ''}
                                 </div>
                             </div>
                         </div>
