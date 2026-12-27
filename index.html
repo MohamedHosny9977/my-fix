@@ -132,7 +132,7 @@
                 </div>
                 <div onclick="openTotalsLedger('work')" title="اضغط تشوف كل اللي انضاف وكل اللي نزل في إجمالي الشغل"
                      class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center cursor-pointer select-none transition hover:border-emerald-400 hover:bg-slate-900 active:scale-[0.98]">
-                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الشغل (بعد خصم المرتجعات المعلقة)</div>
+                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الشغل — المُصلَّح فقط (بعد خصم المرتجعات)</div>
                     <div id="totalRepairedAmount" class="text-lg font-black font-mono text-emerald-400">0 ج.م</div>
                     <div id="workReturnsNote" class="text-[9px] text-slate-500 font-bold">مفيش مرتجعات مخصومة</div>
                     <div class="text-[9px] text-slate-500 font-bold">📋 الحركات</div>
@@ -775,7 +775,7 @@
         const SUPABASE_URL = 'https://flaextueojapxpyidzpt.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZsYWV4dHVlb2phcHhweWlkenB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDM4MjMsImV4cCI6MjExMTgxOTgyM30.HJ_Knv5191KnZQFPVcZKzcsVgShxmfr6sQlezWPEHFA';
         const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        try { window.__myfixVer = 'v36'; } catch (e) {}
+        try { window.__myfixVer = 'v49'; } catch (e) {}
 
         /* v35: جلسة سوبابيز بترجع لوحدها مع فتح الصفحة.
            - أول حاجة بنحاول نسترجع الجلسة المحفوظة في المتصفح.
@@ -1172,6 +1172,11 @@
             return (st === 'pending' || st === 'fixed') ? 'current' : null;
         }
         function __devBucketId(d) { return (d && d.settledBatch) ? d.settledBatch : 'batch_default'; }
+        /* v49: الجهاز في «جاري العمل» مش داخل في إجمالي الشغل ولا الصافي غير لما يتعلّم «تم الإصلاح».
+           قطع الغيار ليها قاعدة تانية (زي ما هي): القطع بتتحسب أول ما تتركب على الجهاز حتى لو لسه جاري العمل. */
+        function __countsInWork(d) {
+            return __devBucket(d) === 'current' && getDeviceState(d) === 'fixed';
+        }
 
         function updateSyncStatus(color, text) {
             const ind = document.getElementById('syncIndicator');
@@ -4270,13 +4275,15 @@ function createSyncEngine(cfg) {
                     out.batches[b].work += t.totalAmount; out.batches[b].parts += t.partsTotal; out.batches[b].net += t.netRepair;
                     return;
                 }
-                if (__b === 'current') { out.total += t.totalAmount; out.parts += t.partsTotal; out.net += t.netRepair; }
+                /* v49: الشغل للمُصلَّح بس، وقطع الغيار لكل الأجهزة اللي في اليد */
+                if (__b === 'current') { out.parts += t.partsTotal; if (getDeviceState(d) === 'fixed') out.total += t.totalAmount; }
             });
             /* v20: الهوالك المسجلة كقطع/تالف بقت جزء من إجمالي قطع الغيار */
             out.parts += activeExpenses().filter(l => expenseKindOf(l) === 'part' && (!dropExpKey || l._key !== dropExpKey))
                 .reduce((sum, l) => sum + (parseFloat(l.cost) || 0), 0);
             /* v21: هوالك من نوع «قطعة/تالف» بتتحرك في إجمالي قطع الغيار بنفس قيمتها (زيادتها أو شيلها) */
             out.parts += (parseFloat(extraPart) || 0);
+            out.net = out.total - out.parts;   /* v49: الصافي = الشغل (تم الإصلاح) − قطع الغيار */
             out.exp = activeExpensesTotal() + (extraExp || 0);
             out.netAfterExp = out.net - out.exp;
             return out;
@@ -5046,15 +5053,25 @@ function createSyncEngine(cfg) {
 
         /* ===== v20: سجل حركات الإجماليات (كروت الهيدر) ===== */
         function __ledgerCurrent(metric) {
-            let work = 0, parts = 0, net = 0;
+            /* v49: نفس أرقام كروت الهيدر بالظبط — الشغل للمُصلَّح بس، والقطع لكل الأجهزة اللي في اليد */
+            let work = 0, parts = 0;
             (repairedDevices || []).forEach(d => {
                 if (__devBucket(d) !== 'current') return;   /* v22 */
                 const t = calcDeviceTotals(d);
-                work += t.totalAmount; parts += t.partsTotal; net += t.netRepair;
+                parts += t.partsTotal;
+                if (getDeviceState(d) === 'fixed') work += t.totalAmount;
             });
-            if (metric === 'work') return work;
+            let __retTotal = 0, __retNet = 0;
+            (repairedDevices || []).forEach(d => {
+                if (!(isReturned(d) || (d && !d.deleted && d.returnedRejected === true))) return;
+                const t = calcDeviceTotals(d);
+                __retTotal += t.totalAmount; __retNet += t.netRepair;
+            });
+            const __work = work - __retTotal;
+            const __net = work - parts - __retNet;
+            if (metric === 'work') return __work;
             if (metric === 'parts') return parts + activePartExpensesTotal();
-            return net - activeExpensesTotal();
+            return __net - activeExpensesTotal();
         }
 
         function __ledgerEvents(metric) {
@@ -5079,16 +5096,21 @@ function createSyncEngine(cfg) {
                 seen[d._key] = 1;
                 const who = (d.ownerName || 'جهاز') + (d.deviceModel ? ' — ' + d.deviceModel : '');
                 const v = devValue(d);
-                const steps = [{ ts: __tsNum(d.timestamp) || __tsNum(d.updatedAt) || 0, kind: 'create' }];
+                /* v49: الجهاز بيدخل حساب الشغل لحظة ما يتعلّم «تم الإصلاح» — أو من الأول لو اتسجل مُصلَّح */
+                const __hist = (Array.isArray(d.devHistory) ? d.devHistory : []);
+                const __hasFixedHist = __hist.some(h => /تم الإصلاح/.test(String((h && h.action) || '')));
+                const __startsFixed = (d.isFixed === true || d.status === 'fixed') && !__hasFixedHist;
+                const steps = [{ ts: __tsNum(d.timestamp) || __tsNum(d.updatedAt) || 0, kind: 'create', counts: __startsFixed }];
                 if (__tsNum(d.rejectedTimestamp)) steps.push({ ts: __tsNum(d.rejectedTimestamp), kind: 'out', label: 'اترفض ❌' });
-                (Array.isArray(d.devHistory) ? d.devHistory : []).forEach(h => {
+                __hist.forEach(h => {
                     const a = String((h && h.action) || '');
                     const __acct = h && h.acct;
                     const __lbl = a.replace(/[\u2600-\u27BF\uFE0F]/g, '').trim();
                     if (/تعليق/.test(a)) return;   /* v23: التعليق مش حركة حساب — حتى الحركات القديمة اللي اتسجلت out/in */
                     if (__acct === 'out') { steps.push({ ts: __tsNum(h.ts), kind: 'out', label: __lbl || 'خرج من الحساب' }); return; }   /* v22 */
                     if (__acct === 'in') { steps.push({ ts: __tsNum(h.ts), kind: 'in', label: __lbl || 'رجع للحساب' }); return; }        /* v22 */
-                    if (/استرجاع|رجوع للعمل|رجوع جاري العمل|تم الإصلاح/.test(a)) steps.push({ ts: __tsNum(h.ts), kind: 'in', label: __lbl || 'رجع للحساب' });
+                    if (/رجوع جاري العمل/.test(a)) { steps.push({ ts: __tsNum(h.ts), kind: 'out', label: __lbl || 'رجع جاري العمل' }); return; }   /* v49: خرج من حساب الشغل */
+                    if (/استرجاع|رجوع للعمل|تم الإصلاح/.test(a)) steps.push({ ts: __tsNum(h.ts), kind: 'in', label: __lbl || 'رجع للحساب' });
                 });
                 /* v23: التعليق مش حركة حساب، فمفيش خطوة بتتضاف للسجل */
                 if (__tsNum(d.settledTimestamp)) steps.push({ ts: __tsNum(d.settledTimestamp), kind: 'out', label: 'اتصفّى 📦' });
@@ -5096,11 +5118,20 @@ function createSyncEngine(cfg) {
                 steps.sort((a, b) => (a.ts || 0) - (b.ts || 0));
                 let inPlay = false;
                 steps.forEach(st => {
-                    if (st.kind === 'create') { if (!inPlay) { add(st.ts, 'جهاز اتسجل ➕', who, v); inPlay = true; } return; }
+                    if (st.kind === 'create') { if (!inPlay && st.counts) { add(st.ts, 'جهاز اتسجل ➕', who, v); inPlay = true; } return; }   /* v49: بس الأجهزة اللي اتسجلت مُصلَّحة */
                     if (st.kind === 'out') { if (inPlay) { add(st.ts, st.label || 'خرج من الحساب', who, -v); inPlay = false; } return; }
                     if (st.kind === 'in') { if (!inPlay) { add(st.ts, st.label || 'رجع للحساب', who, v); inPlay = true; } return; }
                 });
             });
+            /* v49: خصم المرتجعات بيظهر كحركة في السجل (زي ما بيتخصم من كارت إجمالي الشغل بالظبط) */
+            if (metric !== 'parts') {
+                (repairedDevices || []).forEach(d => {
+                    if (!(isReturned(d) || (d && !d.deleted && d.returnedRejected === true))) return;
+                    const t = calcDeviceTotals(d);
+                    const __who = (d.ownerName || 'جهاز') + (d.deviceModel ? ' — ' + d.deviceModel : '');
+                    add(__tsNum(d.returnedTimestamp) || __tsNum(d.updatedAt) || __tsNum(d.settledTimestamp), 'مرتجع — فلوس رجعت للعميل ↩️', __who, -(metric === 'work' ? t.totalAmount : t.netRepair));
+                });
+            }
             allExpenseRecords().forEach(e => {
                 const cost = parseFloat(e.cost) || 0;
                 if (!cost) return;
@@ -5462,16 +5493,17 @@ function createSyncEngine(cfg) {
             const filteredFixed = allFixed.filter(makeMatcher(qFixed));
             const filteredRejected = allRejected.filter(makeMatcher(qRejected));
 
-            /* v23: إجمالي تم الإصلاح = الأجهزة اللي في الحساب الحالي (المرتجع والمُصفّى بره، والمعلّق محسوب زي ما هو) */
+            /* v49: إجمالي الشغل = أجهزة «تم الإصلاح» بس — اللي في جاري العمل مبيتحسبش غير لما يتعلّم تم الإصلاح.
+               قطع الغيار زي ما هي: بتتحسب على طول (القطع اتدفعت فعلًا حتى لو الجهاز لسه في جاري العمل).
+               المرتجع والمُصفّى والمرفوض بره الحساب زي ما كانوا. */
             let grandNetRepair = 0;
             let grandPartsCost = 0;
             let grandTotal = 0;
             (repairedDevices || []).forEach(d => {
                 if (__devBucket(d) !== 'current') return;
                 const t = calcDeviceTotals(d);
-                grandNetRepair += t.netRepair;
                 grandPartsCost += t.partsTotal;
-                grandTotal += t.totalAmount;
+                if (getDeviceState(d) === 'fixed') grandTotal += t.totalAmount;
             });
 
             /* v38: المرتجعات بتتخصم من إجمالي الشغل ومن الصافي — حتى لو النتيجة بالسالب */
@@ -5486,6 +5518,7 @@ function createSyncEngine(cfg) {
                 returnedNet += t.netRepair;
                 returnedCount++;
             });
+            grandNetRepair = grandTotal - grandPartsCost;   /* v49: صافي الشغل = المُصلَّح − كل قطع الغيار */
             grandTotal = grandTotal - returnedTotal;
             grandNetRepair = grandNetRepair - returnedNet;
 
@@ -5537,7 +5570,8 @@ function createSyncEngine(cfg) {
             document.getElementById('fixedReadyBadge').innerText = allFixed.length;
 
             // 1. جدول جاري العمل
-            document.getElementById('pendingStatsBadge').innerText = `جاري العمل: ${filteredPending.length} جهاز`;
+            document.getElementById('pendingStatsBadge').innerText = `جاري العمل: ${filteredPending.length} جهاز · مش محتسبة في الإجمالي لحد «تم الإصلاح»`;   /* v49 */
+            document.getElementById('pendingStatsBadge').title = 'أجهزة جاري العمل مبيتضافش حسابها لإجمالي الشغل ولا الصافي غير لما تتعلّم «تم الإصلاح». قطع الغيار بتتحسب على طول لأنها اتدفعت.';
             if (filteredPending.length === 0) {
                 pendingTbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400 font-bold">لا توجد أجهزة جاري العمل حالياً</td></tr>`;
             } else {
