@@ -136,9 +136,9 @@
                 </div>
                 <div onclick="openTotalsLedger('work')" title="اضغط تشوف كل اللي انضاف وكل اللي نزل في إجمالي الشغل"
                      class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center cursor-pointer select-none transition hover:border-emerald-400 hover:bg-slate-900 active:scale-[0.98]">
-                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الشغل — المُصلَّح فقط (غير المُصفّى)</div>
+                    <div class="text-[10px] text-slate-400 font-bold">إجمالي الشغل — المُصلَّح فقط</div>
                     <div id="totalRepairedAmount" class="text-lg font-black font-mono text-emerald-400">0 ج.م</div>
-                    <div id="workReturnsNote" class="text-[9px] text-slate-500 font-bold">مفيش مرتجعات</div>
+                    <div id="workReturnsNote" class="text-[9px] text-slate-500 font-bold" style="display:none"></div>
                     <div class="text-[9px] text-slate-500 font-bold">📋 الحركات</div>
                 </div>
                 <div onclick="openTotalsLedger('parts')" title="اضغط تشوف كل اللي انضاف وكل اللي نزل في إجمالي قطع الغيار"
@@ -788,7 +788,7 @@
         const SUPABASE_URL = 'https://flaextueojapxpyidzpt.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZsYWV4dHVlb2phcHhweWlkenB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDM4MjMsImV4cCI6MjExMTgxOTgyM30.HJ_Knv5191KnZQFPVcZKzcsVgShxmfr6sQlezWPEHFA';
         const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        try { window.__myfixVer = 'v51'; } catch (e) {}
+        try { window.__myfixVer = 'v52'; } catch (e) {}
 
         /* v35: جلسة سوبابيز بترجع لوحدها مع فتح الصفحة.
            - أول حاجة بنحاول نسترجع الجلسة المحفوظة في المتصفح.
@@ -5648,15 +5648,10 @@ function createSyncEngine(cfg) {
             }
             const workNoteEl = document.getElementById('workReturnsNote');
             if (workNoteEl) {
-                /* v51: الملاحظة بتقول المرتجعات فين بالظبط — مفيش خصم على الرقم اللي فوق */
-                const __retBits = [];
-                if (retInBatchTotal > 0) __retBits.push(`في التصفية: ${retInBatchTotal.toLocaleString()} (${returnedCount})`);
-                if (retOutTotal > 0) __retBits.push(`خارج الحساب: ${retOutTotal.toLocaleString()} (${__retLedger.excludedCount})`);
-                workNoteEl.innerText = __retBits.length ? `مرتجعات — ${__retBits.join(' · ')}` : 'مفيش مرتجعات';
-                workNoteEl.className = 'text-[9px] font-bold ' + (__retBits.length ? 'text-rose-400' : 'text-slate-500');
-                workNoteEl.title = __retBits.length
-                    ? `المرتجع بيتخصم مرة واحدة بس: اللي لسه في تصفيته بيتخصم من صافي التصفية، واللي خرج من حسابه مبلغه خرج معاه. مفيش خصم على إجمالي الشغل هنا، فالرقم ما ينزلش بالسالب`
-                    : 'مفيش أجهزة مرتجعة';
+                /* v52 (طلب محمد): مفيش أي كلام عن المرتجعات في الهيدر — المرتجع باين في تاب «مرتجعات» وفي كارت التصفية بس */
+                workNoteEl.innerText = '';
+                workNoteEl.title = '';
+                try { workNoteEl.style.display = 'none'; } catch (e) {}
             }
 
             document.getElementById('tabCountPending').innerText = allPending.length;
@@ -5691,12 +5686,7 @@ function createSyncEngine(cfg) {
                كده الفوتر بيطابق بالظبط صندوق تأكيد التصفية وكارت التصفية. */
             fixedNetSum = fixedNetSum - activeExpTotal;
             const fixedRetNoteEl = document.getElementById('fixedFooterReturnsNote');
-            if (fixedRetNoteEl) {
-                const __retAllCount = returnedCount + __retLedger.excludedCount;
-                fixedRetNoteEl.innerText = __retAllCount > 0
-                    ? `${__retAllCount} مرتجع مش داخل في الأرقام دي — مبلغه متخصم في مكانه (صافي تصفيته أو خرج معاه)`
-                    : '';
-            }
+            if (fixedRetNoteEl) { fixedRetNoteEl.innerText = ''; try { fixedRetNoteEl.style.display = 'none'; } catch (e) {} }   /* v52 */
             const expFooterEl = document.getElementById('fixedFooterExpensesTotal');
             if (expFooterEl) expFooterEl.innerHTML = `${activeExpTotal.toLocaleString()} <span class="text-sm font-bold">ج.م</span>`;
 
