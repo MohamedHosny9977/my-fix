@@ -439,7 +439,7 @@
                     </div>
 
                     <div class="px-5 py-2 bg-rose-50 text-[11px] font-black text-rose-800 border-b border-rose-100 leading-relaxed">
-                        المرتجع بيتخصم مرة واحدة بس: اللي لسه في تصفيته مبلغه بيتخصم من صافي التصفية (وبيبان في كارت التصفية وفي قبل/بعد)، واللي أصله «تم الإصلاح» بيخرج من إجمالي الشغل. الجهاز اللي أصله من التصفية بيفضل في تصفيته زي ما هو وبيتعلّم أحمر هنا وهناك. «✔️ تم الإصلاح» بيرجّع المبلغ زي ما كان، و«❌ رفض» بيخرجه من التصفية وينقله للمرفوضة.
+                        المرتجع بيتخصم مرة واحدة بس من الصافي: اللي لسه في تصفيته بيتخصم في صافي تصفيته، واللي في الحساب الحالي بيتخصم من صافي الشغل الحالي وبيتصفّى مع أول تصفية. الجهاز اللي أصله من التصفية بيفضل في تصفيته زي ما هو وبيتعلّم أحمر هنا وهناك. «✔️ تم الإصلاح» بيرجّع المبلغ زي ما كان، و«❌ رفض» بيخرجه من التصفية وينقله للمرفوضة.
                     </div>
 
                     <div class="overflow-x-auto bg-white">
@@ -471,7 +471,7 @@
                                     <div id="returnedDeductSummary" class="text-2xl sm:text-3xl font-black font-mono text-rose-700 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
                                 </div>
                                 <div>
-                                    <p class="text-xs text-slate-500 font-black mb-1">ومنها خرج من تم الإصلاح</p>
+                                    <p class="text-xs text-slate-500 font-black mb-1">ومنها مخصوم من صافي الحساب الحالي</p>
                                     <div id="returnedExcludedSummary" class="text-2xl sm:text-3xl font-black font-mono text-slate-600 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
                                 </div>
                                 <div>
@@ -788,7 +788,7 @@
         const SUPABASE_URL = 'https://flaextueojapxpyidzpt.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZsYWV4dHVlb2phcHhweWlkenB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDM4MjMsImV4cCI6MjExMTgxOTgyM30.HJ_Knv5191KnZQFPVcZKzcsVgShxmfr6sQlezWPEHFA';
         const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        try { window.__myfixVer = 'v52'; } catch (e) {}
+        try { window.__myfixVer = 'v53'; } catch (e) {}
 
         /* v35: جلسة سوبابيز بترجع لوحدها مع فتح الصفحة.
            - أول حاجة بنحاول نسترجع الجلسة المحفوظة في المتصفح.
@@ -1249,6 +1249,28 @@
             return out;
         }
         function __devBucketId(d) { return (d && d.settledBatch) ? d.settledBatch : 'batch_default'; }
+        /* ===== v53 (طلب محمد 1/1 8:43 م): المرتجع بيتخصم من «إجمالي صافي الشغل الحالي» بس،
+           ومعه سطر بيقول مخصوم كام وعشان إيه، ولما يعمل تصفية بيتصفّى معاها وبيخرج من الحساب الحالي.
+           - مرتجع جوه تصفيته (لسه محسوب فيها): بيتخصم في صافي تصفيته زي ما هو.
+           - مرتجع في الحساب الحالي (مش جوه تصفية ولسه ما اتصفّاش): بيتخصم من صافي الشغل الحالي.
+           - مرتجع اتصفّى مع دفعة (returnClosedBatch): خلاص، مش بيتخصم تاني. ===== */
+        function isOpenReturn(d) {
+            if (!d || d.deleted) return false;
+            if (!(isReturned(d) || isReturnLoss(d))) return false;
+            if (d.returnClosedBatch) return false;
+            return __devBucket(d) !== 'batch';
+        }
+        function openReturnsSummary() {
+            const out = { sum: 0, count: 0, list: [] };
+            (repairedDevices || []).forEach(d => {
+                if (!isOpenReturn(d)) return;
+                const t = calcDeviceTotals(d);
+                out.sum += t.totalAmount;
+                out.count++;
+                out.list.push({ key: d._key, dev: d, t: t });
+            });
+            return out;
+        }
         /* v49: الجهاز في «جاري العمل» مش داخل في إجمالي الشغل ولا الصافي غير لما يتعلّم «تم الإصلاح».
            قطع الغيار ليها قاعدة تانية (زي ما هي): القطع بتتحسب أول ما تتركب على الجهاز حتى لو لسه جاري العمل. */
         function __countsInWork(d) {
@@ -3564,12 +3586,20 @@ function createSyncEngine(cfg) {
             const __showExp = !!(opts && typeof opts.expTotal === 'number');
             const __expTotal = __showExp ? (opts.expTotal || 0) : 0;
             const __expParts = __showExp ? (opts.expParts || 0) : 0;
-            const __netAfterExp = netSum - __expTotal;
+            /* v53: المرتجعات اللي في الحساب الحالي بتتصفّى مع الدفعة دي وبتخرج من الحساب الحالي (طلب محمد) */
+            const __openRet = (opts && opts.closeReturns) ? openReturnsSummary() : { sum: 0, count: 0, list: [] };
+            const __netAfterExp = netSum - __expTotal - __openRet.sum;
             const __expLines = __showExp
-                ? `\nمصروفات هتتصفّى معاها: ${__expTotal.toLocaleString()} ج.م (عام ${(__expTotal - __expParts).toLocaleString()} · قطع/تالف ${__expParts.toLocaleString()})\nالصافي بعد المصروفات: ${__netAfterExp.toLocaleString()} ج.م`
+                ? `\nمصروفات هتتصفّى معاها: ${__expTotal.toLocaleString()} ج.م (عام ${(__expTotal - __expParts).toLocaleString()} · قطع/تالف ${__expParts.toLocaleString()})`
+                : '';
+            const __retLines = __openRet.sum > 0
+                ? `\nمرتجعات هتتصفّى معاها: ${__openRet.sum.toLocaleString()} ج.م (${__openRet.count} جهاز)`
+                : '';
+            const __finalLine = (__showExp || __openRet.sum > 0)
+                ? `\nالصافي بعد المصروفات والمرتجعات: ${__netAfterExp.toLocaleString()} ج.م`
                 : '';
 
-            if (!confirm(`تأكيد تصفية (${targets.length}) جهاز في مربع مستقل؟\nالإجمالي: ${workSum.toLocaleString()} ج.م\nقطع الغيار: ${partsSum.toLocaleString()} ج.م\nصافي الإجمالي بعد الخصم: ${netSum.toLocaleString()} ج.م` + __expLines)) {
+            if (!confirm(`تأكيد تصفية (${targets.length}) جهاز في مربع مستقل؟\nالإجمالي: ${workSum.toLocaleString()} ج.م\nقطع الغيار: ${partsSum.toLocaleString()} ج.م\nصافي الإجمالي بعد الخصم: ${netSum.toLocaleString()} ج.م` + __expLines + __retLines + __finalLine)) {
                 return;
             }
 
@@ -3589,6 +3619,16 @@ function createSyncEngine(cfg) {
                 }
             });
 
+            /* v53: المرتجع اللي في الحساب الحالي يتقفل على الدفعة دي (حقل جديد بس، مفيش أي حقل قديم بيتغير) */
+            __openRet.list.forEach(x => {
+                const d = x.dev;
+                if (!d || !__keyOk(d._key)) return;
+                updates[`${d._key}/returnClosedBatch`] = settledBatchId;
+                updates[`${d._key}/returnClosedTimestamp`] = settledAtTs;
+                updates[`${d._key}/updatedAt`] = settledAtTs;
+                updates[`${d._key}/devHistory`] = pushDevHistory(d, 'اتصفّى مع دفعة 📦', `المرتجع (${x.t.totalAmount} ج) اتصفّى مع التصفية دي وخرج من الحساب الحالي`);
+            });
+
             try {
                 await database.ref(DEVICES_PATH).update(updates);
                 sbMirrorUpdate(DEVICES_PATH, updates);
@@ -3596,12 +3636,15 @@ function createSyncEngine(cfg) {
                     ownerName: `تصفية مستقلة (${targets.length} جهاز)`,
                     ownerPhone: '',
                     deviceModel: `إجمالي: ${workSum.toLocaleString()} ج | قطع: ${partsSum.toLocaleString()} ج | صافي: ${netSum.toLocaleString()} ج`
-                        + (__showExp ? ` | مصروفات: ${__expTotal.toLocaleString()} ج | صافي بعد المصروفات: ${__netAfterExp.toLocaleString()} ج` : ''),
+                        + (__showExp ? ` | مصروفات: ${__expTotal.toLocaleString()} ج | صافي بعد المصروفات: ${__netAfterExp.toLocaleString()} ج` : '')
+                        + (__openRet.sum > 0 ? ` | مرتجعات اتصفّت: ${__openRet.sum.toLocaleString()} ج (${__openRet.count} جهاز)` : ''),
                     parts: [],
                     repairCost: netSum,
                     totalAmount: workSum,
                     expensesTotal: __showExp ? __expTotal : undefined,
                     netAfterExpenses: __showExp ? __netAfterExp : undefined,
+                    returnsSettled: __openRet.sum > 0 ? __openRet.sum : undefined,
+                    returnsSettledCount: __openRet.sum > 0 ? __openRet.count : undefined,
                     batchId: settledBatchId
                 }, '');
                 setActiveSectionTab('settled');
@@ -3618,7 +3661,7 @@ function createSyncEngine(cfg) {
                 alert("لا توجد أجهزة بحالة «تم الإصلاح» لتصفيتها حالياً.");
                 return;
             }
-            const batchId = await createSettledBatchFromList(fixedTargets, 'تصفية المُصلَّح', { expTotal: activeExpensesTotal(), expParts: activePartExpensesTotal() });
+            const batchId = await createSettledBatchFromList(fixedTargets, 'تصفية المُصلَّح', { expTotal: activeExpensesTotal(), expParts: activePartExpensesTotal(), closeReturns: true });
             if (batchId) await settleActiveExpenses(batchId);
         }
 
@@ -3628,7 +3671,7 @@ function createSyncEngine(cfg) {
                 alert("لا توجد أجهزة بحالة «تم الرفض» لتصفيتها حالياً.");
                 return;
             }
-            await createSettledBatchFromList(rejectedTargets, 'تصفية المرفوض');
+            await createSettledBatchFromList(rejectedTargets, 'تصفية المرفوض', { closeReturns: true });
         }
 
         function openRepairedDetailsModal(key) {
@@ -4361,15 +4404,14 @@ function createSyncEngine(cfg) {
                 /* v49: الشغل للمُصلَّح بس، وقطع الغيار لكل الأجهزة اللي في اليد */
                 if (__b === 'current') { out.parts += t.partsTotal; if (getDeviceState(d) === 'fixed') out.total += t.totalAmount; }
             });
-            /* v20: الهوالك المسجلة كقطع/تالف بقت جزء من إجمالي قطع الغيار */
-            out.parts += activeExpenses().filter(l => expenseKindOf(l) === 'part' && (!dropExpKey || l._key !== dropExpKey))
-                .reduce((sum, l) => sum + (parseFloat(l.cost) || 0), 0);
-            /* v21: هوالك من نوع «قطعة/تالف» بتتحرك في إجمالي قطع الغيار بنفس قيمتها (زيادتها أو شيلها) */
-            out.parts += (parseFloat(extraPart) || 0);
+            /* v53: قطعة/تالف كانت بتتحسب مرتين (مرة في قطع الغيار ومرة في الهوالك) — بقت في الهوالك والمصروفات بس،
+               زي كارت الهيدر بالظبط: قطع الغيار = قطع الأجهزة فقط. */
             out.total = Math.round(out.total * 100) / 100;   /* v51: مفيش خصم مرتجع على إجمالي الشغل */
             out.net = out.total - out.parts;   /* v49: الصافي = الشغل (تم الإصلاح) − قطع الغيار */
             out.exp = activeExpensesTotal() + (extraExp || 0);
-            out.netAfterExp = out.net - out.exp;
+            /* v53: المرتجع اللي في الحساب الحالي بيتخصم من الصافي (نفس كارت الهيدر بالظبط) */
+            out.openRet = openReturnsSummary().sum;
+            out.netAfterExp = out.net - out.exp - out.openRet;
             return out;
         }
 
@@ -4418,6 +4460,9 @@ function createSyncEngine(cfg) {
                     rows.push(['شغل تم الإصلاح (غير المُصفّى)', before.total, cols.map(c => c.a.total)]);
                     rows.push(['قطع الغيار الحالية', before.parts, cols.map(c => c.a.parts)]);
                     rows.push(['الهوالك والمصروفات', before.exp, cols.map(c => c.a.exp)]);
+                    if ((before.openRet || 0) > 0 || cols.some(c => (c.a.openRet || 0) > 0)) {
+                        rows.push(['مرتجع مخصوم من الصافي', before.openRet || 0, cols.map(c => c.a.openRet || 0)]);
+                    }
                     rows.push(['الصافي الحالي', before.netAfterExp, cols.map(c => c.a.netAfterExp)]);
                     if (bId) {
                         const b0 = before.batches[bId] || { work: 0, parts: 0, net: 0, ret: 0 };
@@ -5161,9 +5206,9 @@ function createSyncEngine(cfg) {
                 parts += t.partsTotal;
                 if (getDeviceState(d) === 'fixed') work += t.totalAmount;
             });
-            /* v51: نفس أرقام كارت الهيدر بالظبط — مفيش خصم مرتجع هنا (الخصم بيظهر في كارت التصفية) */
+            /* v53: الشغل زي ما هو، والصافي بيتخصم منه المرتجع اللي في الحساب الحالي (نفس كارت الهيدر) */
             const __work = work;
-            const __net = work - parts;
+            const __net = work - parts - openReturnsSummary().sum;
             if (metric === 'work') return __work;
             if (metric === 'parts') return parts + activePartExpensesTotal();
             return __net - activeExpensesTotal();
@@ -5218,8 +5263,14 @@ function createSyncEngine(cfg) {
                     if (st.kind === 'in') { if (!inPlay) { add(st.ts, st.label || 'رجع للحساب', who, v); inPlay = true; } return; }
                 });
             });
-            /* v51: مفيش خصم مرتجع في سجل إجمالي الشغل — المرتجع مش داخل في الرقم ده أصلاً،
-               وخصمه ظاهر في كارت التصفية اللي مبلغه لسه محسوب فيها. */
+            /* v53: المرتجع اللي في الحساب الحالي بيظهر كحركة خصم في سجل «الصافي» بس (مش في سجل الشغل) */
+            if (metric === 'net') {
+                openReturnsSummary().list.forEach(x => {
+                    const d = x.dev, t = x.t;
+                    const __who = (d.ownerName || 'جهاز') + (d.deviceModel ? ' — ' + d.deviceModel : '');
+                    add(__tsNum(d.returnedTimestamp) || __tsNum(d.updatedAt) || __tsNum(d.timestamp), 'مرتجع مخصوم ↩️', __who, -t.totalAmount);
+                });
+            }
             allExpenseRecords().forEach(e => {
                 const cost = parseFloat(e.cost) || 0;
                 if (!cost) return;
@@ -5623,12 +5674,14 @@ function createSyncEngine(cfg) {
                 wastEl.title = `تالف/هوالك ${headerPartExpenses.toLocaleString()} ج.م — بتتخصم في الصافي`;
             }
             const headerExpenses = activeExpensesTotal();
-            const grandNetAfterExpenses = grandNetRepair - headerExpenses;
+            /* v53: المرتجع اللي في الحساب الحالي بيتخصم من الصافي (مش من إجمالي الشغل) */
+            const __openRet = openReturnsSummary();
+            const grandNetAfterExpenses = grandNetRepair - headerExpenses - __openRet.sum;
             const headerNetEl = document.getElementById('totalNetProfitSummary');
             if (headerNetEl) {
                 headerNetEl.innerText = grandNetAfterExpenses.toLocaleString() + " ج.م";
                 headerNetEl.className = 'text-xl font-black font-mono ' + (grandNetAfterExpenses < 0 ? 'text-red-400' : 'text-amber-400');
-                headerNetEl.title = `صافي الأجهزة ${grandNetRepair.toLocaleString()} - هوالك ومصروفات ${headerExpenses.toLocaleString()}`;
+                headerNetEl.title = `صافي الأجهزة ${grandNetRepair.toLocaleString()} − هوالك ومصروفات ${headerExpenses.toLocaleString()}` + (__openRet.sum > 0 ? ` − مرتجع مخصوم ${__openRet.sum.toLocaleString()}` : '');
             }
             /* v35: تفصيل المصروفات ظاهر جنب الصافي — عام وقطع/تالف */
             const netExpEl = document.getElementById('netExpBreakdown');
@@ -5637,14 +5690,20 @@ function createSyncEngine(cfg) {
                 const __expTxt = headerExpenses > 0
                     ? `مصروفات عامة: ${__genExp.toLocaleString()} · هوالك: ${headerPartExpenses.toLocaleString()}`
                     : 'مفيش مصروفات';
-                netExpEl.innerText = __expTxt;
-                netExpEl.title = `الصافي = صافي الأجهزة ${grandNetRepair.toLocaleString()} − مصروفات ${headerExpenses.toLocaleString()}`;
+                /* v53: سطر واضح بيقول المرتجع مخصوم بكام وعشان إيه */
+                let __retTxt = '';
+                if (__openRet.sum > 0) {
+                    const __names = __openRet.list.slice(0, 2).map(x => (x.dev.ownerName || 'جهاز') + (x.dev.deviceModel ? ' — ' + x.dev.deviceModel : ''));
+                    __retTxt = ` · <span class="text-rose-400 font-black">مرتجع مخصوم: ${__openRet.sum.toLocaleString()}` + (__openRet.count === 1 ? ` (${escapeHtml(__names[0])})` : ` (${escapeHtml(__names.join('، '))}${__openRet.count > 2 ? ' +' + (__openRet.count - 2) : ''})`) + '</span>';
+                }
+                netExpEl.innerHTML = escapeHtml(__expTxt) + __retTxt;
+                netExpEl.title = `الصافي = صافي الأجهزة ${grandNetRepair.toLocaleString()} − مصروفات ${headerExpenses.toLocaleString()}` + (__openRet.sum > 0 ? ` − مرتجع مخصوم ${__openRet.sum.toLocaleString()} (${__openRet.list.map(x => (x.dev.ownerName || '') + ' ' + (x.dev.deviceModel || '') + ' ' + x.t.totalAmount + ' ج').join(' | ')}) — الخصم للحساب الحالي بس، وبيتصفّى مع أول تصفية` : '');
             }
             const workEl = document.getElementById('totalRepairedAmount');
             if (workEl) {
                 workEl.innerText = grandTotal.toLocaleString() + " ج.م";
                 workEl.className = 'text-lg font-black font-mono ' + (grandTotal < 0 ? 'text-red-400' : 'text-emerald-400');
-                workEl.title = `شغل تم الإصلاح غير المُصفّى ${workGross.toLocaleString()} ج.م — المرتجعات مش داخلة فيه (خصمها في صافي تصفيتها)`;
+                workEl.title = `شغل تم الإصلاح غير المُصفّى ${workGross.toLocaleString()} ج.م — المرتجعات مش داخلة فيه (بتتخصم من الصافي)`;
             }
             const workNoteEl = document.getElementById('workReturnsNote');
             if (workNoteEl) {
@@ -5684,7 +5743,7 @@ function createSyncEngine(cfg) {
             const activeExpTotal = activeExpensesTotal();
             /* v51: القايمة دي أصلاً مفيهاش أي مرتجع (المرتجع خارج «تم الإصلاح»)، فمفيش خصم تاني هنا.
                كده الفوتر بيطابق بالظبط صندوق تأكيد التصفية وكارت التصفية. */
-            fixedNetSum = fixedNetSum - activeExpTotal;
+            fixedNetSum = fixedNetSum - activeExpTotal - __openRet.sum;   /* v53: المرتجع اللي في الحساب الحالي */
             const fixedRetNoteEl = document.getElementById('fixedFooterReturnsNote');
             if (fixedRetNoteEl) { fixedRetNoteEl.innerText = ''; try { fixedRetNoteEl.style.display = 'none'; } catch (e) {} }   /* v52 */
             const expFooterEl = document.getElementById('fixedFooterExpensesTotal');
@@ -5729,13 +5788,14 @@ function createSyncEngine(cfg) {
             const filteredReturned = allReturned.filter(makeMatcher(qReturned));
             let retWorkSum = 0;
             let retPartsSum = 0;
-            let retDeductSum = 0, retDeductCount = 0, retExclSum = 0, retExclCount = 0;
+            let retDeductSum = 0, retDeductCount = 0, retExclSum = 0, retExclCount = 0, retClosedSum = 0, retClosedCount = 0;
             filteredReturned.forEach(d => {
                 const t = calcDeviceTotals(d);
                 retWorkSum += t.totalAmount;
                 retPartsSum += t.partsTotal;
                 if (__devBucket(d) === 'batch') { retDeductSum += t.totalAmount; retDeductCount++; }
-                else { retExclSum += t.totalAmount; retExclCount++; }
+                else if (isOpenReturn(d)) { retExclSum += t.totalAmount; retExclCount++; }
+                else { retClosedSum += t.totalAmount; retClosedCount++; }
             });
             const __retAll = returnsLedger();
             const __rejDeduct = __retAll.deducted.filter(x => x.rejected).reduce((a, x) => a + x.t.totalAmount, 0);
@@ -5752,7 +5812,7 @@ function createSyncEngine(cfg) {
                 if (!filteredReturned.length) {
                     __retNoteEl.innerText = 'مفيش أجهزة في قايمة المرتجعات — المرتجع المرفوض بيتحسب في تاب «المرفوضة» ومفيش عليه أي خصم.';
                 } else {
-                    __retNoteEl.innerText = `متخصم من صافي تصفياته: ${__retAll.deductedWork.toLocaleString()} ج.م (${__retAll.deductedCount} جهاز) · خرج من حسابه: ${__retAll.excludedWork.toLocaleString()} ج.م (${__retAll.excludedCount} جهاز) — مفيش خصم على إجمالي الشغل غير المُصفّى.`;
+                    __retNoteEl.innerText = `متخصم من صافي تصفياته: ${retDeductSum.toLocaleString()} ج.م (${retDeductCount} جهاز) · متخصم من صافي الحساب الحالي: ${retExclSum.toLocaleString()} ج.م (${retExclCount} جهاز)` + (retClosedCount > 0 ? ` · اتصفّى مع دفعة: ${retClosedSum.toLocaleString()} ج.م (${retClosedCount} جهاز)` : '') + ' — الخصم بيحصل مرة واحدة بس، واللي في الحساب الحالي بيتصفّى مع أول تصفية.';
                 }
             }
             if (returnedTbody) {
@@ -5835,6 +5895,14 @@ function createSyncEngine(cfg) {
                     bNet += t.netRepair;
                     bWork += t.totalAmount;
                     bParts += t.partsTotal;
+                });
+
+                /* v53: مرتجعات اتصفّت مع الدفعة دي (من الحساب الحالي) — بتتخصم من صافيها هنا */
+                (repairedDevices || []).forEach(d => {
+                    if (!d || d.deleted || d.returnClosedBatch !== batch.batchId) return;
+                    const t2 = calcDeviceTotals(d);
+                    bRet++;
+                    bRetAmt += t2.totalAmount;
                 });
 
                 /* v47: هوالك اتحسبت مع التصفية دي بس (مش الهوالك القديمة) */
@@ -5930,7 +5998,7 @@ function createSyncEngine(cfg) {
                                     </div>` : ''}
 
                                     <div>
-                                        <p class="text-xs text-slate-500 font-black mb-1">${bRetAmt > 0 ? 'الصافي بعد المرتجع' : (bExp > 0 ? 'الصافي بعد القطع والهوالك' : 'صافي الإجمالي بعد الخصم')}</p>
+                                        <p class="text-xs text-slate-500 font-black mb-1">${(bRetAmt > 0 && bExp > 0) ? 'الصافي بعد المصروفات والمرتجع' : (bRetAmt > 0 ? 'الصافي بعد المرتجع' : (bExp > 0 ? 'الصافي بعد القطع والهوالك' : 'صافي الإجمالي بعد الخصم'))}</p>
                                         <div class="text-3xl sm:text-4xl font-black font-mono ${bNetAfterExp < 0 ? 'text-red-600' : 'text-amber-700'} leading-none">
                                             ${bNetAfterExp.toLocaleString()} <span class="text-base font-bold">ج.م</span>
                                         </div>
@@ -5938,7 +6006,7 @@ function createSyncEngine(cfg) {
                                 </div>
 
                                 <div class="text-xs font-black text-slate-500">
-                                    عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>${bRet ? ` <span class="text-rose-700">| منها ${bRet} مرتجع (مبلغه متخصم هنا من صافي التصفية)</span>` : ''}${bReturned ? ` <span class="text-red-700">| منها ${bReturned} مرتجع مرفوض (خارج الحساب)</span>` : ''}${bHeld ? ` <span class="text-violet-700">| منها ${bHeld} معلق (محتسب زي ما هو)</span>` : ''}
+                                    عدد الأجهزة: <span class="font-mono text-slate-800 text-sm">${batch.items.length}</span>${bRet ? ` <span class="text-rose-700">| مرتجع مخصوم: ${bRet} (متخصم من صافي التصفية دي)</span>` : ''}${bReturned ? ` <span class="text-red-700">| منها ${bReturned} مرتجع مرفوض (خارج الحساب)</span>` : ''}${bHeld ? ` <span class="text-violet-700">| منها ${bHeld} معلق (محتسب زي ما هو)</span>` : ''}
                                     ${(batch.items.length - bReturned) > 0 ? `<div class="mt-1">الزبون دفع: <span class="font-mono ${bPaid > 0 ? 'text-emerald-700' : 'text-slate-500'}">${bPaid}</span> من <span class="font-mono text-slate-800">${batch.items.length - bReturned}</span></div>` : ''}
                                 </div>
                             </div>
