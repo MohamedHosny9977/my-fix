@@ -112,10 +112,6 @@
                 <input type="email" id="emailInput" placeholder="البريد الإلكتروني..." class="w-full p-4 border-2 rounded-2xl outline-none focus:border-orange-500 text-center font-bold text-lg bg-slate-50 selectable">
                 <input type="password" id="passInput" placeholder="كلمة المرور..." class="w-full p-4 border-2 rounded-2xl outline-none focus:border-orange-500 text-center font-bold tracking-widest text-lg bg-slate-50 selectable">
                 <button id="loginBtn" type="button" onclick="loginWithFirebase()" class="w-full bg-orange-600 hover:bg-orange-700 text-white font-black py-4 rounded-2xl shadow-lg transition-transform active:scale-95 text-center">دخول 🚀</button>
-                <div>
-                    <button id="forgotPwBtn" type="button" onclick="forgotPassword()" class="text-xs font-bold text-slate-500 underline hover:text-orange-600 mt-1">نسيت كلمة السر؟</button>
-                    <p id="forgotMsg" class="text-xs mt-2 font-bold leading-6" style="display:none"></p>
-                </div>
             </div>
         </div>
     </div>
@@ -443,7 +439,7 @@
                     </div>
 
                     <div class="px-5 py-2 bg-rose-50 text-[11px] font-black text-rose-800 border-b border-rose-100 leading-relaxed">
-                        المرتجع بيتخصم مرة واحدة بس من الصافي: اللي لسه في تصفيته بيتخصم في صافي تصفيته، واللي في الحساب الحالي بيتخصم من صافي الشغل الحالي وبيتصفّى مع أول تصفية. الجهاز اللي أصله من التصفية بيفضل في تصفيته زي ما هو وبيتعلّم أحمر هنا وهناك. «✔️ تم الإصلاح» بيرجّع المبلغ زي ما كان، و«❌ رفض» بيخرجه من التصفية وينقله للمرفوضة.
+                        المرتجع بيتخصم مرة واحدة بس من الصافي: اللي أصله من تصفية بيتخصم في تصفيته (ومش بيرجع للحساب الحالي)، واللي أصله من الشغل الحالي بيتخصم من صافي الشغل الحالي وبيتصفّى مع أول تصفية. الجهاز اللي أصله من التصفية بيفضل في تصفيته زي ما هو وبيتعلّم أحمر هنا وهناك. «✔️ تم الإصلاح» بيرجّع المبلغ زي ما كان، و«❌ رفض» بيخرجه من التصفية وينقله للمرفوضة.
                     </div>
 
                     <div class="overflow-x-auto bg-white">
@@ -475,7 +471,7 @@
                                     <div id="returnedDeductSummary" class="text-2xl sm:text-3xl font-black font-mono text-rose-700 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
                                 </div>
                                 <div>
-                                    <p class="text-xs text-slate-500 font-black mb-1">ومنها مخصوم من صافي الحساب الحالي</p>
+                                    <p class="text-xs text-slate-500 font-black mb-1">ومنها مخصوم من صافي الحساب الحالي (أصله شغل حالي)</p>
                                     <div id="returnedExcludedSummary" class="text-2xl sm:text-3xl font-black font-mono text-slate-600 leading-none">0 <span class="text-sm font-bold">ج.م</span></div>
                                 </div>
                                 <div>
@@ -792,7 +788,7 @@
         const SUPABASE_URL = 'https://flaextueojapxpyidzpt.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZsYWV4dHVlb2phcHhweWlkenB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDM4MjMsImV4cCI6MjExMTgxOTgyM30.HJ_Knv5191KnZQFPVcZKzcsVgShxmfr6sQlezWPEHFA';
         const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        try { window.__myfixVer = 'v53'; } catch (e) {}
+        try { window.__myfixVer = 'v54'; } catch (e) {}
 
         /* v35: جلسة سوبابيز بترجع لوحدها مع فتح الصفحة.
            - أول حاجة بنحاول نسترجع الجلسة المحفوظة في المتصفح.
@@ -1262,6 +1258,9 @@
             if (!d || d.deleted) return false;
             if (!(isReturned(d) || isReturnLoss(d))) return false;
             if (d.returnClosedBatch) return false;
+            /* v54 (محمد 2/1): المرتجع اللي أصله من تصفية (واتصفّى معاها، حتى لو خرج منها بعد الرفض) خلاص —
+               حسابه في تصفيته بس، ومش بيتخصم من الحساب الحالي. الخصم من الحساب الحالي للمرتجع اللي أصله من الشغل الحالي بس. */
+            if (__retFromSettled(d)) return false;
             return __devBucket(d) !== 'batch';
         }
         function openReturnsSummary() {
@@ -2326,67 +2325,6 @@ function createSyncEngine(cfg) {
             try { localStorage.setItem('repaired_email_save', email); } catch (e) {}
             try { localStorage.removeItem('repaired_pass_save'); } catch (e) {}
             showApp();
-        }
-
-
-        /* v2027-01: نسيت كلمة السر — يبعت رابط إعادة تعيين على بريد الحساب.
-           ملحوظة: ده مش بيغيّر الباسورد بنفسه، ومش بيسجّل خروج، ومش بيلمس أي بيانات. */
-        async function forgotPassword() {
-            var btn = document.getElementById('forgotPwBtn');
-            var box = document.getElementById('forgotMsg');
-            var emailEl = document.getElementById('emailInput');
-            var email = (emailEl && emailEl.value ? emailEl.value : '').trim();
-            function say(txt, cls) {
-                if (!box) return;
-                box.style.display = 'block';
-                box.className = 'text-xs mt-2 font-bold leading-6 ' + (cls || 'text-slate-600');
-                box.innerText = txt;
-            }
-            if (!email) {
-                say('⚠️ اكتب بريد الحساب في الخانة اللي فوق الأول، وبعدين اضغط «نسيت كلمة السر؟» تاني.', 'text-amber-600');
-                return;
-            }
-            if (btn) { btn.disabled = true; btn.innerText = 'جاري الإرسال... ⏳'; }
-            say('بنبعت رابط إعادة تعيين كلمة السر على ' + email + ' ... ⏳', 'text-amber-600');
-            try {
-                await auth.sendPasswordResetEmail(email);
-                say('✅ تم إرسال رابط إعادة تعيين كلمة السر إلى: ' + email +
-                    '\nافتح الميل واضغط على الرابط، وهناك تحدد كلمة سر جديدة.\n' +
-                    'حسابك لسه مسجل دخول زي ما هو، ومفيش أي بيانات أو أرقام اتغيرت.\n' +
-                    'ملحوظة: بعد ما تحدد الكلمة الجديدة، غيّرها كمان في سوبابيز من زرار اللمبة عشان النسخة الاحتياطية تفضل شغالة.',
-                    'text-emerald-600');
-            } catch (error) {
-                var code = String((error && error.code) || 'unknown');
-                var m = String((error && error.message) || '');
-                var txt;
-                switch (code) {
-                    case 'auth/too-many-requests':
-                        txt = '⛔ محاولات كتير — استنى شوية (ربع ساعة تقريبًا) وحاول تاني (' + code + ')'; break;
-                    case 'auth/user-not-found':
-                        txt = '❌ مفيش حساب بالبريد ده (' + code + ')'; break;
-                    case 'auth/invalid-email':
-                        txt = '❌ صيغة البريد غير صحيحة (' + code + ')'; break;
-                    case 'auth/network-request-failed':
-                    case 'auth/timeout':
-                    case 'auth/internal-error':
-                        txt = '📶 مفيش اتصال بفايرباس — اتأكد من النت وحاول تاني (' + code + ')'; break;
-                    case 'auth/operation-not-allowed':
-                        txt = '⚙️ إرسال رابط إعادة التعيين مش مفعّل في مشروع فايرباس (' + code + ')'; break;
-                    case 'auth/user-disabled':
-                        txt = '🚫 الحساب ده متوقف (' + code + ')'; break;
-                    case 'auth/unauthorized-continue-uri':
-                    case 'auth/invalid-continue-uri':
-                        txt = '⚙️ رابط الرجوع مش مسموح في إعدادات فايرباس (' + code + ')'; break;
-                    case 'auth/web-storage-unsupported':
-                    case 'auth/cookies-not-enabled':
-                        txt = '🍪 المتصفح مانع التخزين — لازم يسمح بالكوكيز (' + code + ')'; break;
-                    default:
-                        txt = '⚠️ ماقدرناش نبعت الرابط: ' + code + (m ? ' — ' + m.slice(0, 120) : '');
-                }
-                say(txt, 'text-red-500');
-            } finally {
-                if (btn) { btn.disabled = false; btn.innerText = 'نسيت كلمة السر؟'; }
-            }
         }
 
         function logoutUser() {
@@ -5877,7 +5815,7 @@ function createSyncEngine(cfg) {
                 if (!filteredReturned.length) {
                     __retNoteEl.innerText = 'مفيش أجهزة في قايمة المرتجعات — المرتجع المرفوض بيتحسب في تاب «المرفوضة» ومفيش عليه أي خصم.';
                 } else {
-                    __retNoteEl.innerText = `متخصم من صافي تصفياته: ${retDeductSum.toLocaleString()} ج.م (${retDeductCount} جهاز) · متخصم من صافي الحساب الحالي: ${retExclSum.toLocaleString()} ج.م (${retExclCount} جهاز)` + (retClosedCount > 0 ? ` · اتصفّى مع دفعة: ${retClosedSum.toLocaleString()} ج.م (${retClosedCount} جهاز)` : '') + ' — الخصم بيحصل مرة واحدة بس، واللي في الحساب الحالي بيتصفّى مع أول تصفية.';
+                    __retNoteEl.innerText = `متخصم في صافي تصفيته: ${retDeductSum.toLocaleString()} ج.م (${retDeductCount} جهاز) · متخصم من صافي الحساب الحالي: ${retExclSum.toLocaleString()} ج.م (${retExclCount} جهاز)` + (retClosedCount > 0 ? ` · محسوب في تصفية: ${retClosedSum.toLocaleString()} ج.م (${retClosedCount} جهاز)` : '') + ' — الخصم بيحصل مرة واحدة بس، واللي في الحساب الحالي بيتصفّى مع أول تصفية.';
                 }
             }
             if (returnedTbody) {
