@@ -145,7 +145,7 @@
                      class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center cursor-pointer select-none transition hover:border-indigo-400 hover:bg-slate-900 active:scale-[0.98]">
                     <div class="text-[10px] text-slate-400 font-bold">إجمالي قطع الغيار</div>
                     <div id="totalPartsCostSummary" class="text-lg font-black font-mono text-indigo-400">0 ج.م</div>
-                    <div class="text-[9px] text-slate-500 font-bold">📋 الحركات</div>
+                    <div class="text-[9px] text-slate-500 font-bold"><span>📋 الحركات</span><span id="partsPendingNote" style="display:none"></span></div>
                 </div>
                 <div onclick="openTotalsLedger('parts')" title="تالف/هوالك — قطع اتسابت أو اتلفت، منفصلة عن قطع الغيار"
                      class="bg-slate-900/80 px-4 py-2 rounded-2xl border border-slate-700 text-center cursor-pointer select-none transition hover:border-violet-400 hover:bg-slate-900 active:scale-[0.98]">
@@ -4404,8 +4404,8 @@ function createSyncEngine(cfg) {
                     out.batches[b].net += t.netRepair - __bRet;
                     return;
                 }
-                /* v49: الشغل للمُصلَّح بس، وقطع الغيار لكل الأجهزة اللي في اليد */
-                if (__b === 'current') { out.parts += t.partsTotal; if (getDeviceState(d) === 'fixed') out.total += t.totalAmount; }
+                /* v49: الشغل للمُصلَّح بس، وv55: قطع الغيار معاه بنفس المجموعة (مش من الأجهزة اللي لسه في جاري العمل) */
+                if (__b === 'current' && getDeviceState(d) === 'fixed') { out.parts += t.partsTotal; out.total += t.totalAmount; }
             });
             /* v53: قطعة/تالف كانت بتتحسب مرتين (مرة في قطع الغيار ومرة في الهوالك) — بقت في الهوالك والمصروفات بس،
                زي كارت الهيدر بالظبط: قطع الغيار = قطع الأجهزة فقط. */
@@ -5200,14 +5200,14 @@ function createSyncEngine(cfg) {
 
         /* ===== v20: سجل حركات الإجماليات (كروت الهيدر) ===== */
         function __ledgerCurrent(metric) {
-            /* v49/v50: نفس أرقام كروت الهيدر بالظبط — الشغل للمُصلَّح بس، والقطع لكل الأجهزة اللي في اليد،
-               وخصم المرتجعات من نفس الملخص اللي الكارت بياخد منه. */
+            /* v49/v50: نفس أرقام كروت الهيدر بالظبط — الشغل وقطع الغيار لنفس المجموعة (الأجهزة اللي
+               اتعلّمت «تم الإصلاح» — v55)، وخصم المرتجعات من نفس الملخص اللي الكارت بياخد منه. */
             let work = 0, parts = 0;
             (repairedDevices || []).forEach(d => {
-                if (__devBucket(d) !== 'current') return;   /* v22 */
+                if (!__countsInWork(d)) return;   /* v55: نفس مجموعة كارت الهيدر بالظبط */
                 const t = calcDeviceTotals(d);
                 parts += t.partsTotal;
-                if (getDeviceState(d) === 'fixed') work += t.totalAmount;
+                work += t.totalAmount;
             });
             /* v53: الشغل زي ما هو، والصافي بيتخصم منه المرتجع اللي في الحساب الحالي (نفس كارت الهيدر) */
             const __work = work;
@@ -5640,16 +5640,18 @@ function createSyncEngine(cfg) {
             const filteredRejected = allRejected.filter(makeMatcher(qRejected));
 
             /* v49: إجمالي الشغل = أجهزة «تم الإصلاح» بس — اللي في جاري العمل مبيتحسبش غير لما يتعلّم تم الإصلاح.
-               قطع الغيار زي ما هي: بتتحسب على طول (القطع اتدفعت فعلًا حتى لو الجهاز لسه في جاري العمل).
+               v55 (محمد 2/1): قطع الغيار بقت بتتحسب لنفس المجموعة بالظبط — «تم الإصلاح» بس. الجهاز اللي في
+               «جاري العمل» قطع غياره بتفضل على كارت الجهاز نفسه، وبتدخل الإجمالي معاه لحظة ما يتعلّم «تم الإصلاح»،
+               عشان كارت الهيدر والفوتر وكارت التصفية وصندوق قبل/بعد يقولوا نفس الرقم.
                المرتجع والمُصفّى والمرفوض بره الحساب زي ما كانوا. */
             let grandNetRepair = 0;
             let grandPartsCost = 0;
             let grandTotal = 0;
             (repairedDevices || []).forEach(d => {
-                if (__devBucket(d) !== 'current') return;
+                if (!__countsInWork(d)) return;   /* v55: نفس مجموعة إجمالي الشغل بالظبط */
                 const t = calcDeviceTotals(d);
                 grandPartsCost += t.partsTotal;
-                if (getDeviceState(d) === 'fixed') grandTotal += t.totalAmount;
+                grandTotal += t.totalAmount;
             });
 
             /* v50: المرتجعات — خصم ظاهر ومرة واحدة. ملخص واحد بيستخدمه الكارت والسجل والقبل/بعد. */
@@ -5668,9 +5670,29 @@ function createSyncEngine(cfg) {
             const headerPartExpenses = activePartExpensesTotal();
             const headerPartsTotal = grandPartsCost + headerPartExpenses;
             const partsEl = document.getElementById('totalPartsCostSummary');
-            /* v37: قطع الغيار = قطع الأجهزة بس — الهوالك بقى ليها كارت لوحدها */
+            /* v55: قطع الغيار = قطع غيار أجهزة «تم الإصلاح» بس (نفس مجموعة إجمالي الشغل) — الهوالك ليها كارت لوحدها.
+               قطع غيار الأجهزة اللي لسه في «جاري العمل» بتظهر في سطر تحتها عشان محدش يسأل راحت فين. */
             partsEl.innerText = grandPartsCost.toLocaleString() + " ج.م";
-            partsEl.title = `قطع الأجهزة فقط ${grandPartsCost.toLocaleString()} — الهوالك ${headerPartExpenses.toLocaleString()} في كارت لوحدها`;
+            partsEl.title = `قطع غيار الأجهزة اللي اتعلّمت «تم الإصلاح» ${grandPartsCost.toLocaleString()} — الهوالك ${headerPartExpenses.toLocaleString()} في كارت لوحدها`;
+            const partsPendingEl = document.getElementById('partsPendingNote');
+            if (partsPendingEl) {
+                let __pendingParts = 0;
+                (repairedDevices || []).forEach(d => {
+                    if (__devBucket(d) !== 'current') return;
+                    if (getDeviceState(d) === 'fixed') return;
+                    __pendingParts += calcDeviceTotals(d).partsTotal;
+                });
+                __pendingParts = Math.round(__pendingParts * 100) / 100;
+                if (__pendingParts > 0) {
+                    partsPendingEl.innerText = ` · جاري العمل: ${__pendingParts.toLocaleString()} ج (مش محتسبة)`;
+                    partsPendingEl.title = 'قطع غيار أجهزة لسه في «جاري العمل» — مش محتسبة في إجمالي قطع الغيار ولا في الصافي، وبتدخل مع الجهاز لحظة ما يتعلّم «تم الإصلاح»';
+                    try { partsPendingEl.style.display = ''; } catch (e) {}
+                } else {
+                    partsPendingEl.innerText = '';
+                    partsPendingEl.title = '';
+                    try { partsPendingEl.style.display = 'none'; } catch (e) {}
+                }
+            }
             const wastEl = document.getElementById('totalWastageSummary');
             if (wastEl) {
                 wastEl.innerText = headerPartExpenses.toLocaleString() + " ج.م";
@@ -5723,7 +5745,7 @@ function createSyncEngine(cfg) {
 
             // 1. جدول جاري العمل
             document.getElementById('pendingStatsBadge').innerText = `جاري العمل: ${filteredPending.length} جهاز · مش محتسبة في الإجمالي لحد «تم الإصلاح»`;   /* v49 */
-            document.getElementById('pendingStatsBadge').title = 'أجهزة جاري العمل مبيتضافش حسابها لإجمالي الشغل ولا الصافي غير لما تتعلّم «تم الإصلاح». قطع الغيار بتتحسب على طول لأنها اتدفعت.';
+            document.getElementById('pendingStatsBadge').title = 'أجهزة جاري العمل مبيتضافش حسابها لإجمالي الشغل ولا الصافي ولا إجمالي قطع الغيار غير لما تتعلّم «تم الإصلاح». قطع غيارها بتظهر على كارت الجهاز نفسه وفي سطر تحت كارت قطع الغيار، وبتدخل الإجمالي معاه.';
             if (filteredPending.length === 0) {
                 pendingTbody.innerHTML = `<tr><td colspan="7" class="p-10 text-center text-slate-400 font-bold">لا توجد أجهزة جاري العمل حالياً</td></tr>`;
             } else {
